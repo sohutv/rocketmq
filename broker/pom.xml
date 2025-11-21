@@ -13,7 +13,7 @@
     <parent>
         <groupId>org.apache.rocketmq</groupId>
         <artifactId>rocketmq-all</artifactId>
-        <version>5.3.1-sohu-01</version>
+        <version>5.3.1-sohu-02</version>
     </parent>
 
     <modelVersion>4.0.0</modelVersion>
@@ -94,6 +94,10 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>jul-to-slf4j</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry.instrumentation</groupId>
+            <artifactId>opentelemetry-runtime-telemetry-java8</artifactId>
         </dependency>
     </dependencies>
 
