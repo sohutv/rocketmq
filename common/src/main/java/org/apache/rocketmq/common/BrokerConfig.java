@@ -394,6 +394,9 @@ public class BrokerConfig extends BrokerIdentity {
 
     private boolean metricsInDelta = false;
 
+    // Whether to include the client in the metrics
+    private boolean metricsIncludeClient;
+
     private long channelExpiredTimeout = 1000 * 120;
     private long subscriptionExpiredTimeout = 1000 * 60 * 10;
 
@@ -1917,5 +1920,13 @@ public class BrokerConfig extends BrokerIdentity {
 
     public void setUpdateNameServerAddrPeriod(int updateNameServerAddrPeriod) {
         this.updateNameServerAddrPeriod = updateNameServerAddrPeriod;
+    }
+
+    public boolean isMetricsIncludeClient() {
+        return metricsIncludeClient;
+    }
+
+    public void setMetricsIncludeClient(boolean metricsIncludeClient) {
+        this.metricsIncludeClient = metricsIncludeClient;
     }
 }

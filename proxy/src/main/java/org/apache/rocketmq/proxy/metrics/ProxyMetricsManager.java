@@ -17,6 +17,7 @@
 package org.apache.rocketmq.proxy.metrics;
 
 import com.google.common.base.Splitter;
+import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.common.AttributesBuilder;
 import io.opentelemetry.api.metrics.Meter;
@@ -25,6 +26,10 @@ import io.opentelemetry.exporter.logging.otlp.OtlpJsonLoggingMetricExporter;
 import io.opentelemetry.exporter.otlp.metrics.OtlpGrpcMetricExporter;
 import io.opentelemetry.exporter.otlp.metrics.OtlpGrpcMetricExporterBuilder;
 import io.opentelemetry.exporter.prometheus.PrometheusHttpServer;
+import io.opentelemetry.instrumentation.runtimemetrics.java8.Cpu;
+import io.opentelemetry.instrumentation.runtimemetrics.java8.GarbageCollector;
+import io.opentelemetry.instrumentation.runtimemetrics.java8.MemoryPools;
+import io.opentelemetry.instrumentation.runtimemetrics.java8.Threads;
 import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.metrics.*;
 import io.opentelemetry.sdk.metrics.data.AggregationTemporality;
@@ -248,10 +253,14 @@ public class ProxyMetricsManager implements StartAndShutdown {
             providerBuilder.registerView(selectorViewPair.getObject1(), selectorViewPair.getObject2().build());
         }
 
-        Meter proxyMeter = OpenTelemetrySdk.builder()
-            .setMeterProvider(providerBuilder.build())
-            .build()
-            .getMeter(OPEN_TELEMETRY_METER_NAME);
+        OpenTelemetry openTelemetry = OpenTelemetrySdk.builder()
+                .setMeterProvider(providerBuilder.build())
+                .build();
+        Cpu.registerObservers(openTelemetry);
+        Threads.registerObservers(openTelemetry);
+        MemoryPools.registerObservers(openTelemetry);
+        GarbageCollector.registerObservers(openTelemetry);
+        Meter proxyMeter = openTelemetry.getMeter(OPEN_TELEMETRY_METER_NAME);
 
         initMetrics(proxyMeter, null);
 
