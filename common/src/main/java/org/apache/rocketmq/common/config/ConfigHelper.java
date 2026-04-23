@@ -18,6 +18,8 @@ package org.apache.rocketmq.common.config;
 
 import com.google.common.base.Strings;
 import java.io.File;
+
+import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.UtilAll;
 import org.rocksdb.BlockBasedTableConfig;
 import org.rocksdb.BloomFilter;
@@ -119,6 +121,7 @@ public class ConfigHelper {
 
     public static String getDBLogDir() {
         String[] rootPaths = new String[] {
+            MixAll.ROCKETMQ_HOME_DIR,
             System.getProperty("user.home"),
             System.getProperty("java.io.tmpdir"),
             File.separator + "data"
@@ -133,7 +136,7 @@ public class ConfigHelper {
             if (!rootPathFile.exists() || !rootPathFile.canWrite()) {
                 continue;
             }
-            String logDirectory = rootPath + File.separator + "logs" + File.separator + "rocketmqlogs";
+            String logDirectory = rootPath + File.separator + "logs" + File.separator + "rocksdb";
             // Create directories recursively.
             UtilAll.ensureDirOK(logDirectory);
             return logDirectory;

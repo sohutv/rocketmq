@@ -39,6 +39,32 @@
         <appender-ref ref="RocketmqProxyAppender_inner"/>
     </appender>
 
+
+    <appender name="RocketmqJsonAppender_inner"
+              class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${user.home}${file.separator}logs${file.separator}rocketmqlogs${file.separator}json.log</file>
+        <append>true</append>
+        <rollingPolicy class="ch.qos.logback.core.rolling.FixedWindowRollingPolicy">
+            <fileNamePattern>${user.home}${file.separator}logs${file.separator}rocketmqlogs${file.separator}otherdays${file.separator}json.%i.log.gz</fileNamePattern>
+            <minIndex>1</minIndex>
+            <maxIndex>5</maxIndex>
+        </rollingPolicy>
+        <triggeringPolicy
+                class="ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy">
+            <maxFileSize>100MB</maxFileSize>
+        </triggeringPolicy>
+        <encoder class="net.logstash.logback.encoder.LogstashEncoder">
+            <customFields>
+                {
+                "my_pod_namespace": "rocketmq"
+                }
+            </customFields>
+        </encoder>
+    </appender>
+    <appender name="RocketmqJsonAppender" class="ch.qos.logback.classic.AsyncAppender">
+        <appender-ref ref="RocketmqJsonAppender_inner"/>
+    </appender>
+
     <appender name="RocketmqProxyWatermarkAppender_inner"
               class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>${user.home}${file.separator}logs${file.separator}rocketmqlogs${file.separator}proxy_watermark.log</file>

@@ -22,6 +22,7 @@
     <name>rocketmq-broker ${project.version}</name>
 
     <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
         <project.root>${basedir}/..</project.root>
     </properties>
 
@@ -59,6 +60,10 @@
             <artifactId>rocketmq-filter</artifactId>
         </dependency>
         <dependency>
+            <groupId>${project.groupId}</groupId>
+            <artifactId>rocketmq-acl</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.apache.rocketmq</groupId>
             <artifactId>rocketmq-auth</artifactId>
         </dependency>
@@ -85,6 +90,14 @@
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>jul-to-slf4j</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>net.logstash.logback</groupId>
+            <artifactId>logstash-logback-encoder</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry.instrumentation</groupId>
+            <artifactId>opentelemetry-runtime-telemetry-java8</artifactId>
         </dependency>
     </dependencies>
 

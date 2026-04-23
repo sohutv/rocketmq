@@ -844,7 +844,7 @@ public class PullMessageProcessor implements NettyRequestProcessor {
     protected void updateBroadcastPulledOffset(String topic, String group, int queueId,
         PullMessageRequestHeader requestHeader, Channel channel, RemotingCommand response, long nextBeginOffset) {
 
-        if (response == null || !this.brokerController.getBrokerConfig().isEnableBroadcastOffsetStore()) {
+        if (response == null || !this.brokerController.getBrokerConfig().isEnableBroadcastOffsetStore() || MixAll.isLmq(topic)) {
             return;
         }
 

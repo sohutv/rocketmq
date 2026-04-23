@@ -34,6 +34,11 @@ public class NamesrvConfig {
     private boolean returnOrderTopicConfigToBroker = true;
 
     /**
+     * admin acl feature switch
+     */
+    private boolean adminAclEnable = false;
+
+    /**
      * Indicates the nums of thread to handle client requests, like GET_ROUTEINTO_BY_TOPIC.
      */
     private int clientRequestThreadPoolNums = 8;
@@ -82,6 +87,9 @@ public class NamesrvConfig {
 
     private int waitSecondsForService = 45;
 
+	// mqcloud的域名或ip:port
+    private String mqCloudDomain;
+
     /**
      * If enable this flag, the topics that don't exist in broker registration payload will be deleted from name server.
      *
@@ -104,6 +112,22 @@ public class NamesrvConfig {
     public void setConfigBlackList(String configBlackList) {
         this.configBlackList = configBlackList;
     }
+	    public String getMqCloudDomain() {
+        return mqCloudDomain;
+    }
+
+    public void setMqCloudDomain(String mqCloudDomain) {
+        this.mqCloudDomain = mqCloudDomain;
+    }
+
+    public boolean isAdminAclEnable() {
+        return adminAclEnable;
+    }
+
+    public void setAdminAclEnable(boolean adminAclEnable) {
+        this.adminAclEnable = adminAclEnable;
+    }
+
 
     public boolean isOrderMessageEnable() {
         return orderMessageEnable;

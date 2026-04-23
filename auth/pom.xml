@@ -19,10 +19,15 @@
     <name>rocketmq-auth ${project.version}</name>
 
     <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
         <project.root>${basedir}/..</project.root>
     </properties>
 
     <dependencies>
+        <dependency>
+            <groupId>org.apache.rocketmq</groupId>
+            <artifactId>rocketmq-acl</artifactId>
+        </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>rocketmq-proto</artifactId>

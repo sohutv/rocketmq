@@ -123,7 +123,7 @@ public class RocksDBConsumerOffsetManager extends ConsumerOffsetManager {
     }
 
     @Override
-    protected void removeConsumerOffset(String topicAtGroup) {
+    public void removeConsumerOffset(String topicAtGroup) {
         try {
             byte[] keyBytes = topicAtGroup.getBytes(DataConverter.CHARSET_UTF8);
             this.rocksDBConfigManager.delete(keyBytes);

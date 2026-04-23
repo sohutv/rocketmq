@@ -239,7 +239,9 @@ public class DefaultMessageStore implements MessageStore {
         this.consumeQueueStore = createConsumeQueueStore();
         this.cleanCommitLogService = new CleanCommitLogService();
         this.storeStatsService = new StoreStatsService(getBrokerIdentity());
-        this.messageRocksDBStorage = new MessageRocksDBStorage(getMessageStoreConfig());
+        if (messageStoreConfig.isMessageRocksDBStorageEnable()) {
+            this.messageRocksDBStorage = new MessageRocksDBStorage(getMessageStoreConfig());
+        }
         this.indexService = new IndexService(this);
         this.indexRocksDBStore = new IndexRocksDBStore(this);
         this.dispatcherList.addLast(new CommitLogDispatcherBuildConsumeQueue());
@@ -1000,7 +1002,7 @@ public class DefaultMessageStore implements MessageStore {
                 }
 
                 long diff = maxOffsetPy - maxPhyOffsetPulling;
-                long memory = (long) (StoreUtil.TOTAL_PHYSICAL_MEMORY_SIZE
+                long memory = (long) (messageStoreConfig.getPhysicalMemorySize()
                     * (this.messageStoreConfig.getAccessMessageInMemoryMaxRatio() / 100.0));
                 getResult.setSuggestPullingFromSlave(diff > memory);
             }
@@ -1384,7 +1386,7 @@ public class DefaultMessageStore implements MessageStore {
                         queryMessageResult.addMessage(result);
                     }
                 } catch (Exception e) {
-                    LOGGER.error("queryMessage exception", e);
+                    LOGGER.warn("topic:{}, key:{}, maxNum:{}, begin:{}, end:{}, queryMessage exception:{}", topic, key, maxNum, begin, end, e.toString());
                 }
             }
 
@@ -1795,7 +1797,7 @@ public class DefaultMessageStore implements MessageStore {
     }
 
     private boolean estimateInMemByCommitOffset(long offsetPy, long maxOffsetPy) {
-        long memory = (long) (StoreUtil.TOTAL_PHYSICAL_MEMORY_SIZE * (this.messageStoreConfig.getAccessMessageInMemoryMaxRatio() / 100.0));
+        long memory = (long) (messageStoreConfig.getPhysicalMemorySize() * (this.messageStoreConfig.getAccessMessageInMemoryMaxRatio() / 100.0));
         return (maxOffsetPy - offsetPy) <= memory;
     }
 
@@ -1822,7 +1824,7 @@ public class DefaultMessageStore implements MessageStore {
      * @return
      */
     public boolean checkInColdAreaByCommitOffset(long offsetPy, long maxOffsetPy) {
-        long memory = (long) (StoreUtil.TOTAL_PHYSICAL_MEMORY_SIZE * (this.messageStoreConfig.getAccessMessageInMemoryHotRatio() / 100.0));
+        long memory = (long)(messageStoreConfig.getPhysicalMemorySize() * (this.messageStoreConfig.getAccessMessageInMemoryHotRatio() / 100.0));
         return (maxOffsetPy - offsetPy) > memory;
     }
 

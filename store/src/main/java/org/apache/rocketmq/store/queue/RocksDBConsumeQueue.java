@@ -39,6 +39,7 @@ public class RocksDBConsumeQueue implements ConsumeQueueInterface {
     private final RocksDBConsumeQueueStore consumeQueueStore;
     private final String topic;
     private final int queueId;
+    private long createTime = System.currentTimeMillis();
 
     public RocksDBConsumeQueue(final MessageStoreConfig messageStoreConfig,
         final RocksDBConsumeQueueStore consumeQueueStore,
@@ -506,5 +507,10 @@ public class RocksDBConsumeQueue implements ConsumeQueueInterface {
         } catch (RocksDBException e) {
             ERROR_LOG.error("RocksDBConsumeQueue initializeWithOffset Failed. topic={}, queueId={}, offset={}", topic, queueId, offset, e);
         }
+    }
+
+    @Override
+    public long getCreateTime() {
+        return createTime;
     }
 }

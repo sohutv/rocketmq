@@ -299,4 +299,38 @@ public class RequestCode {
     public static final int AUTH_LIST_ACL = 3010;
 
     public static final int SWITCH_TIMER_ENGINE = 5001;
+
+    /**
+     * get broker store stats
+     */
+    public static final int GET_BROKER_STORE_STATS = 9000;
+
+    /**
+     * view moment stats data
+     */
+    public static final int VIEW_MOMENT_STATS_DATA = 9001;
+
+    /**
+     * view send message rate limit
+     */
+    public static final int VIEW_SEND_MESSAGE_RATE_LIMIT = 9002;
+
+    /**
+     * view send message rate limit
+     */
+    public static final int UPDATE_SEND_MESSAGE_RATE_LIMIT = 9003;
+
+    /**
+     * get client connection size
+     */
+    public static final int GET_CLIENT_CONNECTION_SIZE = 9004;
+
+    /**
+     * get all consumer info
+     */
+    public static final int GET_ALL_CONSUMER_INFO = 9005;
+
+    public static final int QUERY_CONSUMER_BY_TOPIC = 9006;
+
+    public static final int QUERY_LMQ_BY_PARENT_TOPIC = 9007;
 }

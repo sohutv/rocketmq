@@ -19,6 +19,7 @@ package org.apache.rocketmq.store.config;
 import java.io.File;
 import org.apache.rocketmq.common.annotation.ImportantField;
 import org.apache.rocketmq.store.ConsumeQueue;
+import org.apache.rocketmq.store.StoreUtil;
 import org.apache.rocketmq.store.StoreType;
 import org.apache.rocketmq.store.queue.BatchConsumeQueue;
 import org.rocksdb.CompressionType;
@@ -444,6 +445,9 @@ public class MessageStoreConfig {
     private boolean enableBuildConsumeQueueConcurrently = false;
 
     private int batchDispatchRequestThreadPoolNums = 16;
+
+    // 物理内存大小，单位字节
+    private long physicalMemorySize;
 
     // rocksdb mode
     private long cleanRocksDBDirtyCQIntervalMin = 60;
@@ -971,7 +975,10 @@ public class MessageStoreConfig {
     }
 
     public int getAccessMessageInMemoryMaxRatio() {
-        return accessMessageInMemoryMaxRatio;
+        if (BrokerRole.SLAVE != brokerRole) {
+            return accessMessageInMemoryMaxRatio;
+        }
+        return Math.max(0, accessMessageInMemoryMaxRatio - 10);
     }
 
     public void setAccessMessageInMemoryMaxRatio(int accessMessageInMemoryMaxRatio) {
@@ -1934,6 +1941,17 @@ public class MessageStoreConfig {
         this.batchDispatchRequestThreadPoolNums = batchDispatchRequestThreadPoolNums;
     }
 
+	public long getPhysicalMemorySize() {
+        if (physicalMemorySize == 0) {
+            return StoreUtil.TOTAL_PHYSICAL_MEMORY_SIZE;
+        }
+        return physicalMemorySize;
+    }
+
+    public void setPhysicalMemorySize(long physicalMemorySize) {
+        this.physicalMemorySize = physicalMemorySize;
+    }
+
     public boolean isRealTimePersistRocksDBConfig() {
         return realTimePersistRocksDBConfig;
     }
@@ -2245,5 +2263,9 @@ public class MessageStoreConfig {
 
     public void setAppendTopicForTimerDeleteKey(boolean appendTopicForTimerDeleteKey) {
         this.appendTopicForTimerDeleteKey = appendTopicForTimerDeleteKey;
+    }
+
+    public boolean isMessageRocksDBStorageEnable() {
+        return isIndexRocksDBEnable() || isTimerRocksDBEnable() || isTransRocksDBEnable();
     }
 }

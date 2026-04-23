@@ -28,6 +28,7 @@
     <name>rocketmq-example ${project.version}</name>
 
     <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
         <project.root>${basedir}/..</project.root>
     </properties>
 

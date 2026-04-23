@@ -310,6 +310,12 @@ public class BrokerConfig extends BrokerIdentity {
     @ImportantField
     private boolean aclEnable = false;
 
+    /**
+     * admin acl feature switch
+     */
+    @ImportantField
+    private boolean adminAclEnable = false;
+
     private boolean storeReplyMessageEnable = true;
 
     private boolean enableDetailStat = true;
@@ -379,6 +385,19 @@ public class BrokerConfig extends BrokerIdentity {
 
     private boolean useStaticSubscription = false;
 
+    public static final String REGISTER_BROKER = "registerBroker";
+    // register broker to nameserver
+    private boolean registerBroker = true;
+
+    // send msg rate limit qps
+    private double sendMsgRateLimitQps = 10000;
+
+    // send retry msg rate limit qps
+    private double sendRetryMsgRateLimitQps = 1000;
+
+    // whether to enable the rate limit of sending message
+    private boolean enableRateLimit = true;
+
     private MetricsExporterType metricsExporterType = MetricsExporterType.DISABLE;
 
     private int metricsOtelCardinalityLimit = 50 * 1000;
@@ -404,6 +423,8 @@ public class BrokerConfig extends BrokerIdentity {
     private boolean enableStatsMetrics = true;
     private boolean enableRequestMetrics = true;
     private boolean enableLagAndDlqMetrics = true;
+    // Whether to include the client in the metrics
+    private boolean metricsIncludeClient;
 
     private long channelExpiredTimeout = 1000 * 120;
     private long subscriptionExpiredTimeout = 1000 * 60 * 10;
@@ -490,6 +511,18 @@ public class BrokerConfig extends BrokerIdentity {
     private boolean enableRegisterProducer = true;
 
     private boolean enableCreateSysGroup = true;
+
+    private long lmqExpirationMinutes = 24 * 60;
+
+    private long lmqExpireCheckInitDelayMillis = 30 * 60 * 1000L;
+
+    private long lmqExpireCheckIntervalMillis = 30 * 60 * 1000L;
+
+    private long cleanUnusedConsumerOffsetIntervalMillis = 24 * 60 * 60 * 1000L;
+
+    private long cleanUnusedConsumerOffsetInitDelayMillis = 60 * 60 * 1000L;
+
+    private boolean enableCleanUnusedConsumerOffset = true;
 
     public String getConfigBlackList() {
         return configBlackList;
@@ -1335,6 +1368,14 @@ public class BrokerConfig extends BrokerIdentity {
         this.aclEnable = aclEnable;
     }
 
+    public boolean isAdminAclEnable() {
+        return adminAclEnable;
+    }
+
+    public void setAdminAclEnable(boolean adminAclEnable) {
+        this.adminAclEnable = adminAclEnable;
+    }
+
     public boolean isStoreReplyMessageEnable() {
         return storeReplyMessageEnable;
     }
@@ -1983,7 +2024,39 @@ public class BrokerConfig extends BrokerIdentity {
     public void setUseStaticSubscription(boolean useStaticSubscription) {
         this.useStaticSubscription = useStaticSubscription;
     }
-    
+
+	public boolean isRegisterBroker() {
+        return registerBroker;
+    }
+
+    public void setRegisterBroker(boolean registerBroker) {
+        this.registerBroker = registerBroker;
+    }
+
+	public double getSendMsgRateLimitQps() {
+        return sendMsgRateLimitQps;
+    }
+
+    public void setSendMsgRateLimitQps(double sendMsgRateLimitQps) {
+        this.sendMsgRateLimitQps = sendMsgRateLimitQps;
+    }
+
+    public double getSendRetryMsgRateLimitQps() {
+        return sendRetryMsgRateLimitQps;
+    }
+
+    public void setSendRetryMsgRateLimitQps(double sendRetryMsgRateLimitQps) {
+        this.sendRetryMsgRateLimitQps = sendRetryMsgRateLimitQps;
+    }
+
+	public boolean isEnableRateLimit() {
+        return enableRateLimit;
+    }
+
+    public void setEnableRateLimit(boolean enableRateLimit) {
+        this.enableRateLimit = enableRateLimit;
+    }
+
     public long getFetchNamesrvAddrInterval() {
         return fetchNamesrvAddrInterval;
     }
@@ -2214,5 +2287,61 @@ public class BrokerConfig extends BrokerIdentity {
 
     public void setUseSeparateRetryQueue(boolean useSeparateRetryQueue) {
         this.useSeparateRetryQueue = useSeparateRetryQueue;
+    }
+
+    public boolean isMetricsIncludeClient() {
+        return metricsIncludeClient;
+    }
+
+    public void setMetricsIncludeClient(boolean metricsIncludeClient) {
+        this.metricsIncludeClient = metricsIncludeClient;
+    }
+
+    public long getLmqExpirationMinutes() {
+        return lmqExpirationMinutes;
+    }
+
+    public void setLmqExpirationMinutes(long lmqExpirationMinutes) {
+        this.lmqExpirationMinutes = lmqExpirationMinutes;
+    }
+
+    public long getLmqExpireCheckInitDelayMillis() {
+        return lmqExpireCheckInitDelayMillis;
+    }
+
+    public void setLmqExpireCheckInitDelayMillis(long lmqExpireCheckInitDelayMillis) {
+        this.lmqExpireCheckInitDelayMillis = lmqExpireCheckInitDelayMillis;
+    }
+
+    public long getLmqExpireCheckIntervalMillis() {
+        return lmqExpireCheckIntervalMillis;
+    }
+
+    public void setLmqExpireCheckIntervalMillis(long lmqExpireCheckIntervalMillis) {
+        this.lmqExpireCheckIntervalMillis = lmqExpireCheckIntervalMillis;
+    }
+
+    public long getCleanUnusedConsumerOffsetIntervalMillis() {
+        return cleanUnusedConsumerOffsetIntervalMillis;
+    }
+
+    public void setCleanUnusedConsumerOffsetIntervalMillis(long cleanUnusedConsumerOffsetIntervalMillis) {
+        this.cleanUnusedConsumerOffsetIntervalMillis = cleanUnusedConsumerOffsetIntervalMillis;
+    }
+
+    public long getCleanUnusedConsumerOffsetInitDelayMillis() {
+        return cleanUnusedConsumerOffsetInitDelayMillis;
+    }
+
+    public void setCleanUnusedConsumerOffsetInitDelayMillis(long cleanUnusedConsumerOffsetInitDelayMillis) {
+        this.cleanUnusedConsumerOffsetInitDelayMillis = cleanUnusedConsumerOffsetInitDelayMillis;
+    }
+
+    public boolean isEnableCleanUnusedConsumerOffset() {
+        return enableCleanUnusedConsumerOffset;
+    }
+
+    public void setEnableCleanUnusedConsumerOffset(boolean enableCleanUnusedConsumerOffset) {
+        this.enableCleanUnusedConsumerOffset = enableCleanUnusedConsumerOffset;
     }
 }

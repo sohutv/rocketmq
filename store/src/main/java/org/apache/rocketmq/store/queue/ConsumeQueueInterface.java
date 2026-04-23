@@ -206,4 +206,8 @@ public interface ConsumeQueueInterface extends FileQueueLifeCycle {
      * @param minPhyOffset min physical offset, used to correct min offset
      */
     void initializeWithOffset(long offset, long minPhyOffset);
+
+    default long getCreateTime() {
+        return 0L;
+    }
 }

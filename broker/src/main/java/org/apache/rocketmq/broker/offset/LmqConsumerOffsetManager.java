@@ -160,4 +160,10 @@ public class LmqConsumerOffsetManager extends ConsumerOffsetManager {
 
         lmqOffsetTable.computeIfPresent(key, (k, oldValue) -> offset);
     }
+
+    @Override
+    public void removeConsumerOffset(String topicAtGroup) {
+        lmqOffsetTable.remove(topicAtGroup);
+        super.removeConsumerOffset(topicAtGroup);
+    }
 }

@@ -41,6 +41,12 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+
+import io.netty.channel.ChannelHandler;
+import io.netty.util.concurrent.EventExecutorGroup;
+import org.apache.rocketmq.acl.admin.AdminAccessValidator;
+import org.apache.rocketmq.acl.admin.AdminClientRPCHook;
+import org.apache.rocketmq.acl.admin.AdminResourceConfig;
 import org.apache.rocketmq.auth.authentication.factory.AuthenticationFactory;
 import org.apache.rocketmq.auth.authentication.manager.AuthenticationMetadataManager;
 import org.apache.rocketmq.auth.authorization.factory.AuthorizationFactory;
@@ -63,6 +69,7 @@ import org.apache.rocketmq.broker.config.v1.RocksDBLmqSubscriptionGroupManager;
 import org.apache.rocketmq.broker.config.v1.RocksDBLmqTopicConfigManager;
 import org.apache.rocketmq.broker.config.v1.RocksDBSubscriptionGroupManager;
 import org.apache.rocketmq.broker.config.v1.RocksDBTopicConfigManager;
+import org.apache.rocketmq.broker.config.v1.RocksDBLmqConsumerOffsetManager;
 import org.apache.rocketmq.broker.config.v2.ConfigStorage;
 import org.apache.rocketmq.broker.config.v2.ConsumerOffsetManagerV2;
 import org.apache.rocketmq.broker.config.v2.SubscriptionGroupManagerV2;
@@ -73,13 +80,18 @@ import org.apache.rocketmq.broker.failover.EscapeBridge;
 import org.apache.rocketmq.broker.filter.CommitLogDispatcherCalcBitMap;
 import org.apache.rocketmq.broker.filter.ConsumerFilterManager;
 import org.apache.rocketmq.broker.latency.BrokerFastFailure;
+import org.apache.rocketmq.broker.lmq.AbstractLmqLifecycleManager;
+import org.apache.rocketmq.broker.lmq.LmqLifecycleManager;
+import org.apache.rocketmq.broker.lmq.RocksDBLmqLifecycleManager;
 import org.apache.rocketmq.broker.longpolling.LmqPullRequestHoldService;
 import org.apache.rocketmq.broker.longpolling.NotifyMessageArrivingListener;
 import org.apache.rocketmq.broker.longpolling.PullRequestHoldService;
 import org.apache.rocketmq.broker.metrics.BrokerMetricsManager;
 import org.apache.rocketmq.broker.mqtrace.ConsumeMessageHook;
 import org.apache.rocketmq.broker.mqtrace.SendMessageHook;
+import org.apache.rocketmq.broker.netty.RateLimitHandler;
 import org.apache.rocketmq.broker.offset.BroadcastOffsetManager;
+import org.apache.rocketmq.broker.offset.ConsumerOffsetCleaner;
 import org.apache.rocketmq.broker.offset.ConsumerOffsetManager;
 import org.apache.rocketmq.broker.offset.LmqConsumerOffsetManager;
 import org.apache.rocketmq.broker.out.BrokerOuterAPI;
@@ -121,13 +133,9 @@ import org.apache.rocketmq.broker.transaction.rocksdb.TransactionalMessageRocksD
 import org.apache.rocketmq.broker.transaction.queue.DefaultTransactionalMessageCheckListener;
 import org.apache.rocketmq.broker.transaction.queue.TransactionalMessageBridge;
 import org.apache.rocketmq.broker.transaction.queue.TransactionalMessageServiceImpl;
+import org.apache.rocketmq.broker.transaction.rocksdb.TransactionalMessageRocksDBService;
 import org.apache.rocketmq.broker.util.HookUtils;
-import org.apache.rocketmq.common.BrokerConfig;
-import org.apache.rocketmq.common.BrokerIdentity;
-import org.apache.rocketmq.common.MixAll;
-import org.apache.rocketmq.common.ThreadFactoryImpl;
-import org.apache.rocketmq.common.TopicConfig;
-import org.apache.rocketmq.common.UtilAll;
+import org.apache.rocketmq.common.*;
 import org.apache.rocketmq.common.config.ConfigManagerVersion;
 import org.apache.rocketmq.common.constant.LoggerName;
 import org.apache.rocketmq.common.constant.PermName;
@@ -149,11 +157,7 @@ import org.apache.rocketmq.remoting.netty.NettyServerConfig;
 import org.apache.rocketmq.remoting.netty.RequestTask;
 import org.apache.rocketmq.remoting.netty.TlsSystemConfig;
 import org.apache.rocketmq.remoting.pipeline.RequestPipeline;
-import org.apache.rocketmq.remoting.protocol.BrokerSyncInfo;
-import org.apache.rocketmq.remoting.protocol.DataVersion;
-import org.apache.rocketmq.remoting.protocol.NamespaceUtil;
-import org.apache.rocketmq.remoting.protocol.RequestCode;
-import org.apache.rocketmq.remoting.protocol.RequestHeaderRegistry;
+import org.apache.rocketmq.remoting.protocol.*;
 import org.apache.rocketmq.remoting.protocol.body.BrokerMemberGroup;
 import org.apache.rocketmq.remoting.protocol.body.TopicConfigAndMappingSerializeWrapper;
 import org.apache.rocketmq.remoting.protocol.body.TopicConfigSerializeWrapper;
@@ -300,11 +304,14 @@ public class BrokerController {
     protected ReplicasManager replicasManager;
     private long lastSyncTimeMs = System.currentTimeMillis();
     protected BrokerMetricsManager brokerMetricsManager;
+    private RateLimitHandler rateLimitHandler;
     private ColdDataPullRequestHoldService coldDataPullRequestHoldService;
     private ColdDataCgCtrService coldDataCgCtrService;
     private TransactionMetricsFlushService transactionMetricsFlushService;
     private AuthenticationMetadataManager authenticationMetadataManager;
     private AuthorizationMetadataManager authorizationMetadataManager;
+    private AbstractLmqLifecycleManager lmqLifecycleManager;
+    private ConsumerOffsetCleaner consumerOffsetCleaner;
 
     private ConfigContext configContext;
 
@@ -367,11 +374,14 @@ public class BrokerController {
         } else if (this.messageStoreConfig.isEnableRocksDBStore()) {
             this.topicConfigManager = messageStoreConfig.isEnableLmq() ? new RocksDBLmqTopicConfigManager(this) : new RocksDBTopicConfigManager(this);
             this.subscriptionGroupManager = messageStoreConfig.isEnableLmq() ? new RocksDBLmqSubscriptionGroupManager(this) : new RocksDBSubscriptionGroupManager(this);
-            this.consumerOffsetManager = new RocksDBConsumerOffsetManager(this);
+            this.consumerOffsetManager = messageStoreConfig.isEnableLmq() ? new RocksDBLmqConsumerOffsetManager(this) : new RocksDBConsumerOffsetManager(this);
         } else {
             this.topicConfigManager = messageStoreConfig.isEnableLmq() ? new LmqTopicConfigManager(this) : new TopicConfigManager(this);
             this.subscriptionGroupManager = messageStoreConfig.isEnableLmq() ? new LmqSubscriptionGroupManager(this) : new SubscriptionGroupManager(this);
             this.consumerOffsetManager = messageStoreConfig.isEnableLmq() ? new LmqConsumerOffsetManager(this) : new ConsumerOffsetManager(this);
+        }
+        if (this.brokerConfig.isEnableCleanUnusedConsumerOffset()) {
+            this.consumerOffsetCleaner = new ConsumerOffsetCleaner(this);
         }
         this.topicQueueMappingManager = new TopicQueueMappingManager(this);
         this.authenticationMetadataManager = AuthenticationFactory.getMetadataManager(this.authConfig);
@@ -426,6 +436,11 @@ public class BrokerController {
         this.loadBalanceThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getLoadBalanceThreadPoolQueueCapacity());
 
         this.brokerFastFailure = new BrokerFastFailure(this);
+
+        if (this.messageStoreConfig.isEnableLmq()) {
+            this.lmqLifecycleManager = this.messageStoreConfig.isEnableRocksDBStore() ?
+                    new RocksDBLmqLifecycleManager(this) : new LmqLifecycleManager(this);
+        }
 
         String brokerConfigPath;
         if (brokerConfig.getBrokerConfigPath() != null && !brokerConfig.getBrokerConfigPath().isEmpty()) {
@@ -511,6 +526,9 @@ public class BrokerController {
 
     protected void initializeRemotingServer() throws CloneNotSupportedException {
         NettyRemotingServer tcpRemotingServer = new NettyRemotingServer(this.nettyServerConfig, this.clientHousekeepingService);
+        rateLimitHandler = new RateLimitHandler(this);
+        Pair<EventExecutorGroup, ChannelHandler> rateLimitPair = new Pair<>(rateLimitHandler.getRateLimitEventExecutorGroup(), rateLimitHandler);
+        ((NettyRemotingServer)tcpRemotingServer).addCustomHandlerBeforeServerHandler(rateLimitPair);
         NettyServerConfig fastConfig = (NettyServerConfig) this.nettyServerConfig.clone();
 
         int listeningPort = nettyServerConfig.getListenPort() - 2;
@@ -520,7 +538,7 @@ public class BrokerController {
         fastConfig.setListenPort(listeningPort);
 
         NettyRemotingServer fastRemotingServer = new NettyRemotingServer(fastConfig, this.clientHousekeepingService);
-
+        ((NettyRemotingServer)fastRemotingServer).addCustomHandlerBeforeServerHandler(rateLimitPair);
         // Set RemotingMetricsManager on both remoting servers
         if (this.brokerMetricsManager != null) {
             tcpRemotingServer.setRemotingMetricsManager(this.brokerMetricsManager.getRemotingMetricsManager());
@@ -805,6 +823,8 @@ public class BrokerController {
                 }
             }, 1000 * 10, this.brokerConfig.getUpdateNameServerAddrPeriod(), TimeUnit.MILLISECONDS);
         } else if (this.brokerConfig.isFetchNamesrvAddrByAddressServer()) {
+            // 先拉取一次，防止某些依赖NameServer的服务执行异常
+            BrokerController.this.brokerOuterAPI.fetchNameServerAddr();
             this.scheduledExecutorService.scheduleAtFixedRate(new Runnable() {
 
                 @Override
@@ -946,9 +966,15 @@ public class BrokerController {
 
             initialTransaction();
 
+            initialAdminAcl();
+
             initialRpcHooks();
 
             initialRequestPipeline();
+
+            if (lmqLifecycleManager != null) {
+                lmqLifecycleManager.init();
+            }
 
             if (TlsSystemConfig.tlsMode != TlsMode.DISABLED) {
                 // Register a listener to reload SslContext
@@ -1081,6 +1107,31 @@ public class BrokerController {
             this.transactionalMessageRocksDBService = new TransactionalMessageRocksDBService(messageStore, this);
             this.transactionalMessageRocksDBService.start();
         }
+    }
+
+    private void initialAdminAcl() {
+        if (!this.brokerConfig.isAdminAclEnable()) {
+            LOG.info("The broker dose not enable admin acl");
+            return;
+        }
+
+        AdminResourceConfig adminResourceConfig = AdminResourceConfig.getBrokerAdminResourceConfig();
+        final AdminAccessValidator validator = new AdminAccessValidator(adminResourceConfig);
+        this.registerServerRPCHook(new RPCHook() {
+
+            @Override
+            public void doBeforeRequest(String remoteAddr, RemotingCommand request) {
+                //Do not catch the exception
+                validator.validate(validator.parse(request, remoteAddr));
+            }
+
+            @Override
+            public void doAfterResponse(String remoteAddr, RemotingCommand request, RemotingCommand response) {
+            }
+        });
+
+        // 注册admin client rpc hook for name server
+        registerClientRPCHook(new AdminClientRPCHook(adminResourceConfig));
     }
 
     private void initialRpcHooks() {
@@ -1637,6 +1688,14 @@ public class BrokerController {
             this.coldDataCgCtrService.shutdown();
         }
 
+        if (this.lmqLifecycleManager != null) {
+            this.lmqLifecycleManager.shutdown();
+        }
+
+        if (this.consumerOffsetCleaner != null) {
+            this.consumerOffsetCleaner.shutdown();
+        }
+
         shutdownScheduledExecutorService(this.syncBrokerMemberGroupExecutorService);
         shutdownScheduledExecutorService(this.brokerHeartbeatExecutorService);
 
@@ -1719,6 +1778,7 @@ public class BrokerController {
             this.getBrokerAddr(),
             this.brokerConfig.getBrokerName(),
             this.brokerConfig.getBrokerId());
+        LOG.info("unregisterBrokerAll");
     }
 
     public String getBrokerAddr() {
@@ -1838,6 +1898,14 @@ public class BrokerController {
         if (this.coldDataCgCtrService != null) {
             this.coldDataCgCtrService.start();
         }
+
+        if (this.lmqLifecycleManager != null) {
+            this.lmqLifecycleManager.start();
+        }
+
+        if (this.consumerOffsetCleaner != null) {
+            this.consumerOffsetCleaner.start();
+        }
     }
 
     public void start() throws Exception {
@@ -1871,7 +1939,11 @@ public class BrokerController {
                         BrokerController.LOG.info("Skip register for broker is isolated");
                         return;
                     }
-                    BrokerController.this.registerBrokerAll(true, false, brokerConfig.isForceRegister());
+                    if (brokerConfig.isRegisterBroker()) {
+                        BrokerController.this.registerBrokerAll(true, false, brokerConfig.isForceRegister());
+                    } else {
+                        unregisterBrokerAll();
+                    }
                 } catch (Throwable e) {
                     BrokerController.LOG.error("registerBrokerAll Exception", e);
                 }
@@ -2698,5 +2770,9 @@ public class BrokerController {
 
     public void setConfigContext(ConfigContext configContext) {
         this.configContext = configContext;
+    }
+
+    public RateLimitHandler getRateLimitHandler() {
+        return rateLimitHandler;
     }
 }

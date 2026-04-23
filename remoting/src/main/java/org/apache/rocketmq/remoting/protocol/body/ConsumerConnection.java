@@ -33,6 +33,7 @@ public class ConsumerConnection extends RemotingSerializable {
     private ConsumeType consumeType;
     private MessageModel messageModel;
     private ConsumeFromWhere consumeFromWhere;
+    private String groupName;
 
     public int computeMinVersion() {
         int minVersion = Integer.MAX_VALUE;
@@ -83,5 +84,13 @@ public class ConsumerConnection extends RemotingSerializable {
 
     public void setConsumeFromWhere(ConsumeFromWhere consumeFromWhere) {
         this.consumeFromWhere = consumeFromWhere;
+    }
+
+    public String getGroupName() {
+        return groupName;
+    }
+
+    public void setGroupName(String groupName) {
+        this.groupName = groupName;
     }
 }

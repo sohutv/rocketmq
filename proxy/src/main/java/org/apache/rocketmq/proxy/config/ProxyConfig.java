@@ -204,7 +204,7 @@ public class ProxyConfig implements ConfigFile {
     private long renewMaxTimeMillis = TimeUnit.HOURS.toMillis(3);
     private long renewSchedulePeriodMillis = TimeUnit.SECONDS.toMillis(5);
     private int returnHandleGroupThreadPoolNums = 2;
-
+    private boolean enableACL = false;
     private boolean enableAclRpcHookForClusterMode = false;
 
     private boolean useDelayLevel = false;
@@ -1052,6 +1052,14 @@ public class ProxyConfig implements ConfigFile {
 
     public void setLongPollingReserveTimeInMillis(long longPollingReserveTimeInMillis) {
         this.longPollingReserveTimeInMillis = longPollingReserveTimeInMillis;
+    }
+
+    public boolean isEnableACL() {
+        return enableACL;
+    }
+
+    public void setEnableACL(boolean enableACL) {
+        this.enableACL = enableACL;
     }
 
     public boolean isEnableAclRpcHookForClusterMode() {

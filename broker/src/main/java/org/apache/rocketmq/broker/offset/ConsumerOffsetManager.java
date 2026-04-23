@@ -18,16 +18,6 @@ package org.apache.rocketmq.broker.offset;
 
 import com.google.common.base.Strings;
 import com.google.common.collect.Maps;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.Map;
-import java.util.Map.Entry;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import org.apache.rocketmq.broker.BrokerController;
 import org.apache.rocketmq.broker.BrokerPathConfigHelper;
 import org.apache.rocketmq.common.ConfigManager;
@@ -38,6 +28,13 @@ import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
 import org.apache.rocketmq.remoting.protocol.DataVersion;
 import org.apache.rocketmq.remoting.protocol.RemotingSerializable;
+
+import java.util.*;
+import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
 
 public class ConsumerOffsetManager extends ConfigManager {
     protected static final Logger LOG = LoggerFactory.getLogger(LoggerName.BROKER_LOGGER_NAME);
@@ -65,7 +62,7 @@ public class ConsumerOffsetManager extends ConfigManager {
         this.brokerController = brokerController;
     }
 
-    protected void removeConsumerOffset(String topicAtGroup) {
+    public void removeConsumerOffset(String topicAtGroup) {
 
     }
 
@@ -112,15 +109,25 @@ public class ConsumerOffsetManager extends ConfigManager {
             if (arrays.length == 2) {
                 String topic = arrays[0];
                 String group = arrays[1];
-
-                if (null == brokerController.getConsumerManager().findSubscriptionData(group, topic)
-                    && this.offsetBehindMuchThanData(topic, next.getValue())) {
-                    it.remove();
-                    removeConsumerOffset(topicAtGroup);
-                    LOG.warn("remove topic offset, {}", topicAtGroup);
+                if (isConsumerOffsetValid(group, topic, next.getValue())) {
+                    continue;
                 }
+                it.remove();
+                removeConsumerOffset(topicAtGroup);
+                LOG.warn("remove topic offset, {}", topicAtGroup);
             }
         }
+    }
+
+    public boolean isConsumerOffsetValid(String group, String topic, ConcurrentMap<Integer, Long> queueOffset) {
+        if (isSubscriptionExist(group, topic)) {
+            return true;
+        }
+        return !offsetBehindMuchThanData(topic, queueOffset);
+    }
+
+    public boolean isSubscriptionExist(String group, String topic) {
+        return brokerController.getConsumerManager().findSubscriptionData(group, topic) != null;
     }
 
     private boolean offsetBehindMuchThanData(final String topic, ConcurrentMap<Integer, Long> table) {
@@ -405,18 +412,31 @@ public class ConsumerOffsetManager extends ConfigManager {
     }
 
     public void removeOffset(final String group) {
+        removeOffset(group, true);
+    }
+
+    public void removeOffsetByTopic(String topic) {
+        removeOffset(topic, false);
+    }
+
+    public void removeOffset(String resource, boolean isGroup) {
         Function<Iterator<Entry<String, ConcurrentMap<Integer, Long>>>, Boolean> deleteFunction = it -> {
             boolean removed = false;
             while (it.hasNext()) {
                 Entry<String, ConcurrentMap<Integer, Long>> entry = it.next();
                 String topicAtGroup = entry.getKey();
-                if (topicAtGroup.contains(group)) {
-                    String[] arrays = topicAtGroup.split(TOPIC_GROUP_SEPARATOR);
-                    if (arrays.length == 2 && group.equals(arrays[1])) {
-                        it.remove();
-                        removeConsumerOffset(topicAtGroup);
-                        removed = true;
-                    }
+                if (!topicAtGroup.contains(resource)) {
+                    continue;
+                }
+                String[] arrays = topicAtGroup.split(TOPIC_GROUP_SEPARATOR);
+                if (arrays.length != 2){
+                    continue;
+                }
+                boolean contains = isGroup ? resource.equals(arrays[1]) : resource.equals(arrays[0]);
+                if (contains) {
+                    it.remove();
+                    removeConsumerOffset(topicAtGroup);
+                    removed = true;
                 }
             }
             return removed;
@@ -426,8 +446,8 @@ public class ConsumerOffsetManager extends ConfigManager {
         boolean clearReset = deleteFunction.apply(this.resetOffsetTable.entrySet().iterator());
         boolean clearPull = deleteFunction.apply(this.pullOffsetTable.entrySet().iterator());
 
-        LOG.info("Consumer offset manager clean group offset, groupName={}, " +
-            "offsetTable={}, resetOffsetTable={}, pullOffsetTable={}", group, clearOffset, clearReset, clearPull);
+        LOG.info("Consumer offset manager clean offset, isGroup:{}, resource={}, offsetTable={}, resetOffsetTable={}, " +
+                "pullOffsetTable={}", isGroup, resource, clearOffset, clearReset, clearPull);
     }
 
     public void assignResetOffset(String topic, String group, int queueId, long offset) {

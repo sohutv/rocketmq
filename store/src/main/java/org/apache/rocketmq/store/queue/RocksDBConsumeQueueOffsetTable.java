@@ -684,6 +684,10 @@ public class RocksDBConsumeQueueOffsetTable {
         }
     }
 
+    public ConcurrentMap<String, Long> getTopicQueueMaxCqOffset() {
+        return topicQueueMaxCqOffset;
+    }
+
     public static Pair<ByteBuffer, ByteBuffer> getOffsetByteBufferPair() {
         ByteBuffer offsetKey = ByteBuffer.allocateDirect(RocksDBConsumeQueueStore.MAX_KEY_LEN);
         ByteBuffer offsetValue = ByteBuffer.allocateDirect(OFFSET_VALUE_LENGTH);

@@ -18,4 +18,14 @@ bazel-bin
 bazel-rocketmq
 bazel-testlogs
 .vscode
-MODULE.bazel.lock
+*.zip
+
+docker/broker/*
+docker/fat-broker/*
+docker/nameServer/dockerfile
+docker/nameServer/run.sh
+docker/fat-nameServer/dockerfile
+docker/fat-nameServer/run.sh
+docker/*-cluster-proxy/dockerfile
+docker/*-cluster-proxy/run.sh
+.flattened-pom.xml

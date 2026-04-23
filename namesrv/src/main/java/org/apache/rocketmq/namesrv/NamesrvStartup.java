@@ -32,7 +32,9 @@ import org.apache.rocketmq.common.MQVersion;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.constant.LoggerName;
 import org.apache.rocketmq.common.namesrv.NamesrvConfig;
+import org.apache.rocketmq.common.utils.NetworkUtil;
 import org.apache.rocketmq.controller.ControllerManager;
+import org.apache.rocketmq.logging.ch.qos.logback.classic.LoggerContext;
 import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.remoting.netty.NettyClientConfig;
 import org.apache.rocketmq.remoting.netty.NettyServerConfig;
@@ -136,6 +138,14 @@ public class NamesrvStartup {
         MixAll.printObjectProperties(log, namesrvConfig);
         MixAll.printObjectProperties(log, nettyServerConfig);
 
+        LoggerContext loggerContext = (LoggerContext) LoggerFactory.getILoggerFactory();
+        loggerContext.putProperty("mqRole", "ns");
+        String clusterName = System.getenv("MY_DEPLOY_NAME");
+        if (clusterName != null) {
+            loggerContext.putProperty("mqCluster", clusterName);
+        }
+        loggerContext.putProperty("mqIp", NetworkUtil.getLocalAddress());
+        loggerContext.putProperty("mqPort", String.valueOf(nettyServerConfig.getListenPort()));
     }
 
     public static NamesrvController createAndStartNamesrvController() throws Exception {

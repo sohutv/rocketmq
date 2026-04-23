@@ -18,25 +18,27 @@ package org.apache.rocketmq.broker.slave;
 
 import java.io.IOException;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.rocketmq.broker.BrokerController;
+import org.apache.rocketmq.broker.config.v1.RocksDBConsumerOffsetManager;
+import org.apache.rocketmq.broker.config.v1.RocksDBSubscriptionGroupManager;
+import org.apache.rocketmq.broker.config.v1.RocksDBTopicConfigManager;
 import org.apache.rocketmq.broker.loadbalance.MessageRequestModeManager;
+import org.apache.rocketmq.broker.offset.ConsumerOffsetManager;
 import org.apache.rocketmq.broker.subscription.SubscriptionGroupManager;
 import org.apache.rocketmq.broker.topic.TopicConfigManager;
+import org.apache.rocketmq.broker.util.TokenBucketRateLimiter;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.TopicConfig;
 import org.apache.rocketmq.common.constant.LoggerName;
 import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
-import org.apache.rocketmq.remoting.protocol.body.ConsumerOffsetSerializeWrapper;
-import org.apache.rocketmq.remoting.protocol.body.MessageRequestModeSerializeWrapper;
-import org.apache.rocketmq.remoting.protocol.body.SetMessageRequestModeRequestBody;
-import org.apache.rocketmq.remoting.protocol.body.SubscriptionGroupWrapper;
-import org.apache.rocketmq.remoting.protocol.body.TopicConfigAndMappingSerializeWrapper;
+import org.apache.rocketmq.remoting.protocol.body.*;
 import org.apache.rocketmq.remoting.protocol.subscription.SubscriptionGroupConfig;
 import org.apache.rocketmq.store.config.StorePathConfigHelper;
 import org.apache.rocketmq.store.timer.TimerCheckpoint;
@@ -72,6 +74,8 @@ public class SlaveSynchronize {
         if (brokerController.getMessageStoreConfig().isTimerWheelEnable()) {
             this.syncTimerMetrics();
         }
+
+        this.syncBrokerRateLimitConfig();
     }
 
     private void syncTopicConfig() {
@@ -94,8 +98,10 @@ public class SlaveSynchronize {
                         Map.Entry<String, TopicConfig> entry = iterator.next();
                         if (!newTopicConfigTable.containsKey(entry.getKey())) {
                             iterator.remove();
+                            if (topicConfigManager instanceof RocksDBTopicConfigManager) {
+                                topicConfigManager.deleteTopicConfig(entry.getKey());
+                            }
                         }
-                        topicConfigManager.deleteTopicConfig(entry.getKey());
                     }
 
                     //update
@@ -130,10 +136,24 @@ public class SlaveSynchronize {
             try {
                 ConsumerOffsetSerializeWrapper offsetWrapper =
                         this.brokerController.getBrokerOuterAPI().getAllConsumerOffset(masterAddrBak);
-                this.brokerController.getConsumerOffsetManager().getOffsetTable()
-                        .putAll(offsetWrapper.getOffsetTable());
-                this.brokerController.getConsumerOffsetManager().getDataVersion().assignNewOne(offsetWrapper.getDataVersion());
-                this.brokerController.getConsumerOffsetManager().persist();
+                ConsumerOffsetManager consumerOffsetManager = this.brokerController.getConsumerOffsetManager();
+                consumerOffsetManager.getDataVersion().assignNewOne(offsetWrapper.getDataVersion());
+                ConcurrentMap<String, ConcurrentMap<Integer, Long>> curOffsetTable = consumerOffsetManager.getOffsetTable();
+                ConcurrentMap<String, ConcurrentMap<Integer, Long>> newOffsetTable = offsetWrapper.getOffsetTable();
+                // delete
+                Iterator<Map.Entry<String, ConcurrentMap<Integer, Long>>> iterator = curOffsetTable.entrySet().iterator();
+                while (iterator.hasNext()) {
+                    Map.Entry<String, ConcurrentMap<Integer, Long>> entry = iterator.next();
+                    if (!newOffsetTable.containsKey(entry.getKey())) {
+                        LOGGER.info("Remove consumer offset, group: {}", entry.getKey());
+                        iterator.remove();
+                        if (consumerOffsetManager instanceof RocksDBConsumerOffsetManager) {
+                            consumerOffsetManager.removeConsumerOffset(entry.getKey());
+                        }
+                    }
+                }
+                curOffsetTable.putAll(offsetWrapper.getOffsetTable());
+                consumerOffsetManager.persist();
                 LOGGER.info("Update slave consumer offset from master, {}", masterAddrBak);
             } catch (Exception e) {
                 LOGGER.error("SyncConsumerOffset Exception, {}", masterAddrBak, e);
@@ -189,8 +209,10 @@ public class SlaveSynchronize {
                         Map.Entry<String, SubscriptionGroupConfig> configEntry = iterator.next();
                         if (!newSubscriptionGroupTable.containsKey(configEntry.getKey())) {
                             iterator.remove();
+                            if (subscriptionGroupManager instanceof RocksDBSubscriptionGroupManager) {
+                                subscriptionGroupManager.deleteSubscriptionGroupConfig(configEntry.getKey());
+                            }
                         }
-                        subscriptionGroupManager.deleteSubscriptionGroupConfig(configEntry.getKey());
                     }
                     // update
                     newSubscriptionGroupTable.values().forEach(subscriptionGroupManager::putSubscriptionGroupConfig);
@@ -268,6 +290,52 @@ public class SlaveSynchronize {
             } catch (Exception e) {
                 LOGGER.error("SyncTimerMetrics Exception, {}", masterAddrBak, e);
             }
+        }
+    }
+
+    /**
+     * sync broker rate limit config
+     */
+    private void syncBrokerRateLimitConfig() {
+        String masterAddrBak = this.masterAddr;
+        if (masterAddrBak == null || masterAddrBak.equals(brokerController.getBrokerAddr())) {
+            return;
+        }
+        try {
+            BrokerRateLimitData brokerRateLimitData = brokerController.getBrokerOuterAPI().getRateLimitConfig(masterAddrBak);
+            List<TopicRateLimit> topicRateLimitList = brokerRateLimitData.getTopicRateLimitList();
+            if (brokerController.getRateLimitHandler().getDataVersion().equals(brokerRateLimitData.getDataVersion()) || topicRateLimitList == null) {
+                return;
+            }
+            brokerController.getRateLimitHandler().getDataVersion().assignNewOne(brokerRateLimitData.getDataVersion());
+            ConcurrentMap<String, TokenBucketRateLimiter> rateLimiterMap = brokerController.getRateLimitHandler().getRateLimiterMap();
+            // add & update
+            topicRateLimitList.forEach(topicRateLimit -> {
+                rateLimiterMap.compute(topicRateLimit.getTopic(), (k, v) -> {
+                    if (v == null) {
+                        LOGGER.info("add rate limit config, topic: {}, qps: {}", topicRateLimit.getTopic(), topicRateLimit.getLimitQps());
+                        return new TokenBucketRateLimiter(topicRateLimit.getLimitQps());
+                    }
+                    if (topicRateLimit.getLimitQps() != v.getQps()) {
+                        double prevQps = v.getQps();
+                        v.setRate(topicRateLimit.getLimitQps());
+                        LOGGER.info("update rate limit config, topic: {}, qps: {}->{}", k, prevQps, v.getQps());
+                    }
+                    return v;
+                });
+            });
+            // delete
+            rateLimiterMap.keySet().removeIf(k -> {
+                boolean noneMatch = topicRateLimitList.stream().noneMatch(t -> t.getTopic().equals(k));
+                if (noneMatch) {
+                    LOGGER.info("delete rate limit config, topic: {}", k);
+                }
+                return noneMatch;
+            });
+            brokerController.getRateLimitHandler().getRateLimitConfigManager().persist();
+            LOGGER.info("Update broker rate limit config from master, {}", masterAddrBak);
+        } catch (Exception e) {
+            LOGGER.error("BrokerRateLimitConfig Exception, {}", masterAddrBak, e);
         }
     }
 }

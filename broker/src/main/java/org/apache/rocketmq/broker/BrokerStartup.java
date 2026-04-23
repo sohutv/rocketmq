@@ -34,6 +34,7 @@ import org.apache.rocketmq.common.MQVersion;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.constant.LoggerName;
 import org.apache.rocketmq.common.utils.NetworkUtil;
+import org.apache.rocketmq.logging.ch.qos.logback.classic.LoggerContext;
 import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
 import org.apache.rocketmq.remoting.netty.NettyClientConfig;
@@ -244,6 +245,13 @@ public class BrokerStartup {
         controller.getConfiguration().registerConfig(properties);
 
         controller.setConfigContext(configContext);
+
+        // 设置日志变量
+        LoggerContext loggerContext = (LoggerContext) LoggerFactory.getILoggerFactory();
+        loggerContext.putProperty("mqRole", brokerConfig.getBrokerName());
+        loggerContext.putProperty("mqCluster", brokerConfig.getBrokerClusterName());
+        loggerContext.putProperty("mqIp", brokerConfig.getBrokerIP1());
+        loggerContext.putProperty("mqPort", String.valueOf(brokerConfig.getListenPort()));
 
         return controller;
     }

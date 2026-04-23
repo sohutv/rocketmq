@@ -70,14 +70,18 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
         this.consumeRequestQueue = new LinkedBlockingQueue<>();
 
         String consumerGroupTag = (consumerGroup.length() > 100 ? consumerGroup.substring(0, 100) : consumerGroup) + "_";
-        this.consumeExecutor = new ThreadPoolExecutor(
-            this.defaultMQPushConsumer.getConsumeThreadMin(),
-            this.defaultMQPushConsumer.getConsumeThreadMax(),
-            1000 * 60,
-            TimeUnit.MILLISECONDS,
-            this.consumeRequestQueue,
-            new ThreadFactoryImpl("ConsumeMessageThread_" + consumerGroupTag));
-
+        ThreadPoolExecutor consumeExecutor = defaultMQPushConsumerImpl.getDefaultMQPushConsumer().getConsumeExecutor();
+        if (consumeExecutor == null) {
+            this.consumeExecutor = new ThreadPoolExecutor(
+                    this.defaultMQPushConsumer.getConsumeThreadMin(),
+                    this.defaultMQPushConsumer.getConsumeThreadMax(),
+                    1000 * 60,
+                    TimeUnit.MILLISECONDS,
+                    this.consumeRequestQueue,
+                    new ThreadFactoryImpl("ConsumeMessageThread_" + consumerGroupTag));
+        } else {
+            this.consumeExecutor = consumeExecutor;
+        }
         this.scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("ConsumeMessageScheduledThread_" + consumerGroupTag));
         this.cleanExpireMsgExecutors = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("CleanExpireMsgScheduledThread_" + consumerGroupTag));
     }
@@ -286,8 +290,14 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
                             msg.getQueueId(), msg.getQueueOffset());
                         continue;
                     }
-                    boolean result = this.sendMessageBack(msg, context);
-                    if (!result) {
+                    boolean sendBackSuccess = false;
+                    if (MixAll.isLmq(consumerGroup)) {
+                        int maxReconsumeTimes = defaultMQPushConsumer.getMaxReconsumeTimes() == -1 ? 16 : defaultMQPushConsumer.getMaxReconsumeTimes();
+                        sendBackSuccess = msg.getReconsumeTimes() >= maxReconsumeTimes;
+                    } else {
+                        sendBackSuccess = this.sendMessageBack(msg, context);
+                    }
+                    if (!sendBackSuccess) {
                         msg.setReconsumeTimes(msg.getReconsumeTimes() + 1);
                         msgBackFailed.add(msg);
                     }
@@ -333,14 +343,24 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
         final ProcessQueue processQueue,
         final MessageQueue messageQueue
     ) {
-
-        this.scheduledExecutorService.schedule(new Runnable() {
-
-            @Override
-            public void run() {
-                ConsumeMessageConcurrentlyService.this.submitConsumeRequest(msgs, processQueue, messageQueue, true);
+        if (scheduledExecutorService.isShutdown()) {
+            log.warn("{}'s scheduledExecutorService has shutdown", consumerGroup);
+            return;
+        }
+        try {
+            this.scheduledExecutorService.schedule(new Runnable() {
+                @Override
+                public void run() {
+                    ConsumeMessageConcurrentlyService.this.submitConsumeRequest(msgs, processQueue, messageQueue, true);
+                }
+            }, 5000, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            if (scheduledExecutorService.isShutdown()) {
+                log.warn("{}'s scheduledExecutorService has shutdown:{}", consumerGroup, e.toString());
+            } else {
+                throw e;
             }
-        }, 5000, TimeUnit.MILLISECONDS);
+        }
     }
 
     private void submitConsumeRequestLater(final ConsumeRequest consumeRequest

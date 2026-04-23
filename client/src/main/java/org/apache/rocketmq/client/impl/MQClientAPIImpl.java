@@ -305,7 +305,12 @@ public class MQClientAPIImpl implements NameServerUpdateCallback, StartAndShutdo
                            final ChannelEventListener channelEventListener,
                            final ObjectCreator<RemotingClient> remotingClientCreator) {
         this.clientConfig = clientConfig;
-        topAddressing = new DefaultTopAddressing(MixAll.getWSAddr(), clientConfig.getUnitName());
+        Map<String, String> map = new HashMap<>();
+        if (clientConfig.getClientGroup() != null) {
+            map.put("clientGroup", clientConfig.getClientGroup());
+        }
+        map.put("protocol", String.valueOf(clientConfig.getProtocol()));
+        topAddressing = new DefaultTopAddressing(clientConfig.getUnitName(), map, MixAll.getWSAddr());
         topAddressing.registerChangeCallBack(this);
         this.remotingClient = remotingClientCreator != null
             ? remotingClientCreator.create(nettyClientConfig, channelEventListener)

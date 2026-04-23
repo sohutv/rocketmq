@@ -34,16 +34,15 @@ import org.apache.rocketmq.common.message.MessageQueue;
 import org.apache.rocketmq.remoting.protocol.route.BrokerData;
 import org.apache.rocketmq.remoting.protocol.route.TopicRouteData;
 
+import static org.apache.rocketmq.example.lmq.LMQProducer.LMQ_TOPIC_1;
+import static org.apache.rocketmq.example.lmq.LMQProducer.TOPIC;
+
 public class LMQPushConsumer {
     public static final String CLUSTER_NAME = "DefaultCluster";
 
     public static final String BROKER_NAME = "broker-a";
 
-    public static final String TOPIC = "TopicLMQParent";
-
-    public static final String LMQ_TOPIC = MixAll.LMQ_PREFIX + "123";
-
-    public static final String CONSUMER_GROUP = "CID_LMQ_1";
+    public static final String CONSUMER_GROUP = MixAll.LMQ_PREFIX + "lmqPushConsumer";
 
     public static final String NAMESRV_ADDR = "127.0.0.1:9876";
 
@@ -56,8 +55,9 @@ public class LMQPushConsumer {
     public static void main(String[] args) throws InterruptedException, MQClientException {
         DefaultMQPushConsumer consumer = new DefaultMQPushConsumer(CONSUMER_GROUP);
         consumer.setNamesrvAddr(NAMESRV_ADDR);
-        consumer.subscribe(LMQ_TOPIC, "*");
+        consumer.subscribe(LMQ_TOPIC_1, "*");
         consumer.setConsumeFromWhere(ConsumeFromWhere.CONSUME_FROM_FIRST_OFFSET);
+        consumer.setMaxReconsumeTimes(3);
         consumer.registerMessageListener(new MessageListenerConcurrently() {
 
             @Override
@@ -78,10 +78,10 @@ public class LMQPushConsumer {
         brokerData.setBrokerAddrs(BROKER_ADDR_MAP);
         topicRouteData.setBrokerDatas(Lists.newArrayList(brokerData));
         // compensate LMQ topic route for MQClientInstance#findBrokerAddrByTopic
-        consumer.getDefaultMQPushConsumerImpl().getmQClientFactory().getTopicRouteTable().put(LMQ_TOPIC, topicRouteData);
+        consumer.getDefaultMQPushConsumerImpl().getmQClientFactory().getTopicRouteTable().put(LMQ_TOPIC_1, topicRouteData);
         // compensate for RebalanceImpl#topicSubscribeInfoTable
-        consumer.getDefaultMQPushConsumerImpl().updateTopicSubscribeInfo(LMQ_TOPIC,
-            new HashSet<>(Arrays.asList(new MessageQueue(LMQ_TOPIC, BROKER_NAME, (int) MixAll.LMQ_QUEUE_ID))));
+        consumer.getDefaultMQPushConsumerImpl().updateTopicSubscribeInfo(LMQ_TOPIC_1,
+            new HashSet<>(Arrays.asList(new MessageQueue(LMQ_TOPIC_1, BROKER_NAME, (int) MixAll.LMQ_QUEUE_ID))));
         // re-balance immediately to start pulling messages
         consumer.getDefaultMQPushConsumerImpl().getmQClientFactory().doRebalance();
 

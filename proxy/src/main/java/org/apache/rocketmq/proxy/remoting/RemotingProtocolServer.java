@@ -31,16 +31,7 @@ import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
 import org.apache.rocketmq.proxy.config.ConfigurationManager;
 import org.apache.rocketmq.proxy.config.ProxyConfig;
 import org.apache.rocketmq.proxy.processor.MessagingProcessor;
-import org.apache.rocketmq.proxy.remoting.activity.AckMessageActivity;
-import org.apache.rocketmq.proxy.remoting.activity.ChangeInvisibleTimeActivity;
-import org.apache.rocketmq.proxy.remoting.activity.ClientManagerActivity;
-import org.apache.rocketmq.proxy.remoting.activity.ConsumerManagerActivity;
-import org.apache.rocketmq.proxy.remoting.activity.GetTopicRouteActivity;
-import org.apache.rocketmq.proxy.remoting.activity.PopMessageActivity;
-import org.apache.rocketmq.proxy.remoting.activity.PullMessageActivity;
-import org.apache.rocketmq.proxy.remoting.activity.RecallMessageActivity;
-import org.apache.rocketmq.proxy.remoting.activity.SendMessageActivity;
-import org.apache.rocketmq.proxy.remoting.activity.TransactionActivity;
+import org.apache.rocketmq.proxy.remoting.activity.*;
 import org.apache.rocketmq.proxy.remoting.channel.RemotingChannelManager;
 import org.apache.rocketmq.proxy.remoting.pipeline.AuthenticationPipeline;
 import org.apache.rocketmq.proxy.remoting.pipeline.AuthorizationPipeline;
@@ -50,15 +41,17 @@ import org.apache.rocketmq.proxy.service.cert.TlsCertificateManager;
 import org.apache.rocketmq.remoting.ChannelEventListener;
 import org.apache.rocketmq.remoting.InvokeCallback;
 import org.apache.rocketmq.remoting.RemotingServer;
-import org.apache.rocketmq.remoting.netty.NettyRemotingServer;
-import org.apache.rocketmq.remoting.netty.NettyServerConfig;
-import org.apache.rocketmq.remoting.netty.RequestTask;
-import org.apache.rocketmq.remoting.netty.ResponseFuture;
-import org.apache.rocketmq.remoting.netty.TlsSystemConfig;
+import org.apache.rocketmq.remoting.exception.RemotingSendRequestException;
+import org.apache.rocketmq.remoting.exception.RemotingTimeoutException;
+import org.apache.rocketmq.remoting.exception.RemotingTooMuchRequestException;
+import org.apache.rocketmq.remoting.metrics.RemotingMetricsManager;
+import org.apache.rocketmq.remoting.netty.*;
 import org.apache.rocketmq.remoting.protocol.RemotingCommand;
 import org.apache.rocketmq.remoting.protocol.RequestCode;
 import org.apache.rocketmq.remoting.protocol.ResponseCode;
+import org.apache.rocketmq.acl.AccessValidator;
 
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
@@ -74,6 +67,7 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
     protected final RemotingServer defaultRemotingServer;
     protected final GetTopicRouteActivity getTopicRouteActivity;
     protected final ClientManagerActivity clientManagerActivity;
+    protected final ProducerManagerActivity producerManagerActivity;
     protected final ConsumerManagerActivity consumerManagerActivity;
     protected final SendMessageActivity sendMessageActivity;
     protected final RecallMessageActivity recallMessageActivity;
@@ -92,14 +86,14 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
     protected final TlsCertificateManager tlsCertificateManager;
     protected final RemotingTlsReloadHandler tlsReloadHandler;
 
-
-    public RemotingProtocolServer(MessagingProcessor messagingProcessor, TlsCertificateManager tlsCertificateManager) throws Exception {
+    public RemotingProtocolServer(MessagingProcessor messagingProcessor, TlsCertificateManager tlsCertificateManager, List<AccessValidator> accessValidators) {
         this.messagingProcessor = messagingProcessor;
         this.remotingChannelManager = new RemotingChannelManager(this, messagingProcessor.getProxyRelayService());
 
-        RequestPipeline pipeline = createRequestPipeline(messagingProcessor);
+        RequestPipeline pipeline = createRequestPipeline(accessValidators, messagingProcessor);
         this.getTopicRouteActivity = new GetTopicRouteActivity(pipeline, messagingProcessor);
         this.clientManagerActivity = new ClientManagerActivity(pipeline, messagingProcessor, remotingChannelManager);
+        this.producerManagerActivity = new ProducerManagerActivity(pipeline, messagingProcessor);
         this.consumerManagerActivity = new ConsumerManagerActivity(pipeline, messagingProcessor);
         this.sendMessageActivity = new SendMessageActivity(pipeline, messagingProcessor);
         this.recallMessageActivity = new RecallMessageActivity(pipeline, messagingProcessor);
@@ -219,6 +213,7 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         remotingServer.registerProcessor(RequestCode.HEART_BEAT, clientManagerActivity, this.heartbeatExecutor);
         remotingServer.registerProcessor(RequestCode.UNREGISTER_CLIENT, clientManagerActivity, this.defaultExecutor);
         remotingServer.registerProcessor(RequestCode.CHECK_CLIENT_CONFIG, clientManagerActivity, this.defaultExecutor);
+        remotingServer.registerProcessor(RequestCode.GET_CLIENT_CONNECTION_SIZE, clientManagerActivity, this.defaultExecutor);
 
         remotingServer.registerProcessor(RequestCode.PULL_MESSAGE, pullMessageActivity, this.pullMessageExecutor);
         remotingServer.registerProcessor(RequestCode.LITE_PULL_MESSAGE, pullMessageActivity, this.pullMessageExecutor);
@@ -228,6 +223,11 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         remotingServer.registerProcessor(RequestCode.ACK_MESSAGE, consumerManagerActivity, this.updateOffsetExecutor);
         remotingServer.registerProcessor(RequestCode.CHANGE_MESSAGE_INVISIBLETIME, consumerManagerActivity, this.updateOffsetExecutor);
         remotingServer.registerProcessor(RequestCode.GET_CONSUMER_CONNECTION_LIST, consumerManagerActivity, this.updateOffsetExecutor);
+        remotingServer.registerProcessor(RequestCode.GET_ALL_CONSUMER_INFO, consumerManagerActivity, this.updateOffsetExecutor);
+        remotingServer.registerProcessor(RequestCode.GET_CONSUMER_RUNNING_INFO, consumerManagerActivity, this.updateOffsetExecutor);
+        remotingServer.registerProcessor(RequestCode.RESET_CONSUMER_CLIENT_OFFSET, consumerManagerActivity, this.updateOffsetExecutor);
+        remotingServer.registerProcessor(RequestCode.CONSUME_MESSAGE_DIRECTLY, consumerManagerActivity, this.updateOffsetExecutor);
+        remotingServer.registerProcessor(RequestCode.INVOKE_BROKER_TO_GET_CONSUMER_STATUS, consumerManagerActivity, this.updateOffsetExecutor);
 
         remotingServer.registerProcessor(RequestCode.GET_CONSUMER_LIST_BY_GROUP, consumerManagerActivity, this.defaultExecutor);
         remotingServer.registerProcessor(RequestCode.GET_MAX_OFFSET, consumerManagerActivity, this.defaultExecutor);
@@ -236,6 +236,8 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         remotingServer.registerProcessor(RequestCode.SEARCH_OFFSET_BY_TIMESTAMP, consumerManagerActivity, this.defaultExecutor);
         remotingServer.registerProcessor(RequestCode.LOCK_BATCH_MQ, consumerManagerActivity, this.defaultExecutor);
         remotingServer.registerProcessor(RequestCode.UNLOCK_BATCH_MQ, consumerManagerActivity, this.defaultExecutor);
+        remotingServer.registerProcessor(RequestCode.GET_PRODUCER_CONNECTION_LIST, producerManagerActivity, this.defaultExecutor);
+        remotingServer.registerProcessor(RequestCode.GET_ALL_PRODUCER_INFO, producerManagerActivity, this.defaultExecutor);
 
         remotingServer.registerProcessor(RequestCode.GET_ROUTEINFO_BY_TOPIC, getTopicRouteActivity, this.topicRouteExecutor);
     }
@@ -291,7 +293,17 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         return future;
     }
 
-    protected RequestPipeline createRequestPipeline(MessagingProcessor messagingProcessor) {
+    public void invokeToClientOneway(Channel channel, RemotingCommand request, long timeoutMillis) throws RemotingSendRequestException, RemotingTimeoutException, InterruptedException, RemotingTooMuchRequestException {
+        try {
+            defaultRemotingServer.invokeOneway(channel, request, timeoutMillis);
+        } catch (Exception e) {
+            log.error("invokeToClientOneway Exception, channel:{} request:{}", channel, request, e);
+            throw e;
+        }
+    }
+
+    protected RequestPipeline createRequestPipeline(List<AccessValidator> accessValidators,
+        MessagingProcessor messagingProcessor) {
         RequestPipeline pipeline = (ctx, request, context) -> {
         };
         // add pipeline
@@ -299,7 +311,7 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         AuthConfig authConfig = ConfigurationManager.getAuthConfig();
         if (authConfig != null) {
             pipeline = pipeline.pipe(new AuthorizationPipeline(authConfig, messagingProcessor))
-                .pipe(new AuthenticationPipeline(authConfig, messagingProcessor));
+                .pipe(new AuthenticationPipeline(accessValidators, authConfig, messagingProcessor));
         }
         return pipeline.pipe(new ContextInitPipeline());
     }
@@ -403,5 +415,9 @@ public class RemotingProtocolServer implements StartAndShutdown, RemotingProxyOu
         }
 
         return null;
+    }
+
+    public void setRemotingMetricsManager(RemotingMetricsManager remotingMetricsManager) {
+        ((NettyRemotingAbstract) defaultRemotingServer).setRemotingMetricsManager(remotingMetricsManager);
     }
 }

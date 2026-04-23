@@ -35,6 +35,10 @@ public class QueryTopicConsumeByWhoRequestHeader extends TopicRequestHeader {
     @RocketMQResource(ResourceType.TOPIC)
     private String topic;
 
+    private int page;
+
+    private int pageSize;
+
     @Override
     public void checkFields() throws RemotingCommandException {
 
@@ -46,5 +50,21 @@ public class QueryTopicConsumeByWhoRequestHeader extends TopicRequestHeader {
 
     public void setTopic(String topic) {
         this.topic = topic;
+    }
+
+    public int getPage() {
+        return page;
+    }
+
+    public void setPage(int page) {
+        this.page = page;
+    }
+
+    public int getPageSize() {
+        return pageSize;
+    }
+
+    public void setPageSize(int pageSize) {
+        this.pageSize = pageSize;
     }
 }

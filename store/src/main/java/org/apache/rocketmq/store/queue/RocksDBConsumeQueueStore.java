@@ -654,4 +654,8 @@ public class RocksDBConsumeQueueStore extends AbstractConsumeQueueStore {
             return false;
         }
     }
+
+    public RocksDBConsumeQueueOffsetTable getRocksDBConsumeQueueOffsetTable() {
+        return rocksDBConsumeQueueOffsetTable;
+    }
 }

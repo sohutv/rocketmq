@@ -697,6 +697,19 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                 String userTopic = NamespaceUtil.withoutNamespace(userMessage.getTopic(), mQClientFactory.getClientConfig().getNamespace());
                 userMessage.setTopic(userTopic);
 
+                // 兼容lmq
+                if (messageQueueList != null && messageQueueList.size() > 0 && msg.getUserProperty(MessageConst.PROPERTY_INNER_MULTI_DISPATCH) != null) {
+                    List<MessageQueue> lmqList = new ArrayList<>();
+                    for (MessageQueue messageQueue : messageQueueList) {
+                        if (messageQueue.getQueueId() == MixAll.LMQ_QUEUE_ID) {
+                            lmqList.add(messageQueue);
+                        }
+                    }
+                    if (!lmqList.isEmpty()) {
+                        messageQueueList = lmqList;
+                    }
+                }
+
                 mq = mQClientFactory.getClientConfig().queueWithNamespace(selector.select(messageQueueList, userMessage, arg));
             } catch (Throwable e) {
                 throw new MQClientException("select message queue threw exception.", e);
@@ -789,6 +802,15 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                         sendResult = this.sendKernelImpl(msg, mq, communicationMode, sendCallback, topicPublishInfo, curTimeout);
                         endTimestamp = System.currentTimeMillis();
                         this.updateFaultItem(mq.getBrokerName(), endTimestamp - beginTimestampPrev, false, true);
+                        if (times > 0) {
+                            log.info("Send status: {}, times: {}, topic: {}, cost: {}ms, broker: {}, offsetMsgId: {}",
+                                    sendResult.getSendStatus(),
+                                    times,
+                                    msg.getTopic(),
+                                    endTimestamp - beginTimestampFirst,
+                                    mq.getBrokerName(),
+                                    sendResult.getOffsetMsgId());
+                        }
                         switch (communicationMode) {
                             case ASYNC:
                                 return null;
@@ -808,7 +830,7 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                     } catch (MQClientException e) {
                         endTimestamp = System.currentTimeMillis();
                         this.updateFaultItem(mq.getBrokerName(), endTimestamp - beginTimestampPrev, false, true);
-                        log.warn("sendKernelImpl exception, resend at once, InvokeID: {}, RT: {}ms, Broker: {}", invokeID, endTimestamp - beginTimestampPrev, mq, e);
+                        log.warn("sendKernelImpl exception, resend at once, Times: {}, InvokeID: {}, RT: {}ms, Broker: {}", times, invokeID, endTimestamp - beginTimestampPrev, mq, e);
                         if (log.isDebugEnabled()) {
                             log.debug(msg.toString());
                         }
@@ -819,7 +841,7 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                         // Set this broker unreachable when detecting schedule task is running for RemotingException.
                         // Otherwise, isolate this broker.
                         this.updateFaultItem(mq.getBrokerName(), endTimestamp - beginTimestampPrev, true, !this.mqFaultStrategy.isStartDetectorEnable());
-                        log.warn("sendKernelImpl exception, resend at once, InvokeID: {}, RT: {}ms, Broker: {}", invokeID, endTimestamp - beginTimestampPrev, mq, e);
+                        log.warn("sendKernelImpl exception, resend at once, Times: {}, InvokeID: {}, RT: {}ms, Broker: {}", times, invokeID, endTimestamp - beginTimestampPrev, mq, e);
                         if (log.isDebugEnabled()) {
                             log.debug(msg.toString());
                         }
@@ -828,12 +850,13 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                     } catch (MQBrokerException e) {
                         endTimestamp = System.currentTimeMillis();
                         this.updateFaultItem(mq.getBrokerName(), endTimestamp - beginTimestampPrev, true, false);
-                        log.warn("sendKernelImpl exception, resend at once, InvokeID: {}, RT: {}ms, Broker: {}", invokeID, endTimestamp - beginTimestampPrev, mq, e);
+
                         if (log.isDebugEnabled()) {
                             log.debug(msg.toString());
                         }
                         exception = e;
                         if (this.defaultMQProducer.getRetryResponseCodes().contains(e.getResponseCode())) {
+							log.warn("sendKernelImpl exception, resend at once, Times: {}, InvokeID: {}, RT: {}ms, Broker: {}", times, invokeID, endTimestamp - beginTimestampPrev, mq, e);
                             continue;
                         } else {
                             if (sendResult != null) {
@@ -845,7 +868,7 @@ public class DefaultMQProducerImpl implements MQProducerInner {
                     } catch (InterruptedException e) {
                         endTimestamp = System.currentTimeMillis();
                         this.updateFaultItem(mq.getBrokerName(), endTimestamp - beginTimestampPrev, false, true);
-                        log.warn("sendKernelImpl exception, throw exception, InvokeID: {}, RT: {}ms, Broker: {}", invokeID, endTimestamp - beginTimestampPrev, mq, e);
+                        log.warn("sendKernelImpl exception, throw exception, Times: {}, InvokeID: {}, RT: {}ms, Broker: {}", times, invokeID, endTimestamp - beginTimestampPrev, mq, e);
                         if (log.isDebugEnabled()) {
                             log.debug(msg.toString());
                         }
@@ -869,6 +892,7 @@ public class DefaultMQProducerImpl implements MQProducerInner {
 
             MQClientException mqClientException = new MQClientException(info, exception);
             if (callTimeout) {
+                log.warn(info);
                 throw new RemotingTooMuchRequestException("sendDefaultImpl call timeout");
             }
 

@@ -118,10 +118,11 @@ public class ClientManageProcessor implements NettyRequestProcessor {
             if (consumerData.isUnitMode()) {
                 topicSysFlag = TopicSysFlag.buildSysFlag(false, true);
             }
-            String newTopic = MixAll.getRetryTopic(consumerData.getGroupName());
-            this.brokerController.getTopicConfigManager().createTopicInSendMessageBackMethod(newTopic, subscriptionGroupConfig.getRetryQueueNums(),
-                PermName.PERM_WRITE | PermName.PERM_READ, hasOrderTopicSub, topicSysFlag);
-
+            if (!MixAll.isLmq(consumerData.getGroupName())) {
+                String newTopic = MixAll.getRetryTopic(consumerData.getGroupName());
+                this.brokerController.getTopicConfigManager().createTopicInSendMessageBackMethod(newTopic, subscriptionGroupConfig.getRetryQueueNums(),
+                        PermName.PERM_WRITE | PermName.PERM_READ, hasOrderTopicSub, topicSysFlag);
+            }
             boolean changed = this.brokerController.getConsumerManager().registerConsumer(
                 consumerData.getGroupName(),
                 clientChannelInfo,
@@ -180,8 +181,10 @@ public class ClientManageProcessor implements NettyRequestProcessor {
             if (consumerData.isUnitMode()) {
                 topicSysFlag = TopicSysFlag.buildSysFlag(false, true);
             }
-            String newTopic = MixAll.getRetryTopic(consumerData.getGroupName());
-            this.brokerController.getTopicConfigManager().createTopicInSendMessageBackMethod(newTopic, subscriptionGroupConfig.getRetryQueueNums(), PermName.PERM_WRITE | PermName.PERM_READ, hasOrderTopicSub, topicSysFlag);
+            if (!MixAll.isLmq(consumerData.getGroupName())) {
+                String newTopic = MixAll.getRetryTopic(consumerData.getGroupName());
+                this.brokerController.getTopicConfigManager().createTopicInSendMessageBackMethod(newTopic, subscriptionGroupConfig.getRetryQueueNums(), PermName.PERM_WRITE | PermName.PERM_READ, hasOrderTopicSub, topicSysFlag);
+            }
             boolean changed = false;
             if (heartbeatData.isWithoutSub()) {
                 changed = this.brokerController.getConsumerManager().registerConsumerWithoutSub(consumerData.getGroupName(), clientChannelInfo, consumerData.getConsumeType(), consumerData.getMessageModel(), consumerData.getConsumeFromWhere(), isNotifyConsumerIdsChangedEnable);

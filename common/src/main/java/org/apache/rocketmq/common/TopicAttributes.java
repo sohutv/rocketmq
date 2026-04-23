@@ -18,6 +18,8 @@ package org.apache.rocketmq.common;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
 import org.apache.rocketmq.common.attribute.Attribute;
 import org.apache.rocketmq.common.attribute.EnumAttribute;
 import org.apache.rocketmq.common.attribute.LongRangeAttribute;
@@ -52,6 +54,14 @@ public class TopicAttributes {
         -1
     );
 
+    public static final LongRangeAttribute LMQ_EXPIRATION_ATTRIBUTE = new LongRangeAttribute(
+            "lmq.expiration",
+            true,
+            -1,
+            TimeUnit.HOURS.toMinutes(24),
+            -1
+    );
+
     public static final Map<String, Attribute> ALL;
 
     static {
@@ -60,5 +70,6 @@ public class TopicAttributes {
         ALL.put(CLEANUP_POLICY_ATTRIBUTE.getName(), CLEANUP_POLICY_ATTRIBUTE);
         ALL.put(TOPIC_MESSAGE_TYPE_ATTRIBUTE.getName(), TOPIC_MESSAGE_TYPE_ATTRIBUTE);
         ALL.put(TOPIC_RESERVE_TIME_ATTRIBUTE.getName(), TOPIC_RESERVE_TIME_ATTRIBUTE);
+        ALL.put(LMQ_EXPIRATION_ATTRIBUTE.getName(), LMQ_EXPIRATION_ATTRIBUTE);
     }
 }

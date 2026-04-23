@@ -33,9 +33,9 @@ public class LMQProducer {
 
     public static final String TAG = "TagA";
 
-    public static final String LMQ_TOPIC_1 = MixAll.LMQ_PREFIX + "123";
+    public static final String LMQ_TOPIC_1 = MixAll.LMQ_PREFIX + TOPIC + "$" + "123";
 
-    public static final String LMQ_TOPIC_2 = MixAll.LMQ_PREFIX + "456";
+    public static final String LMQ_TOPIC_2 = MixAll.LMQ_PREFIX + TOPIC + "$" + "456";
 
     public static void main(String[] args) throws MQClientException, InterruptedException {
         DefaultMQProducer producer = new DefaultMQProducer(PRODUCER_GROUP);

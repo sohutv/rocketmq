@@ -27,7 +27,12 @@
     <packaging>pom</packaging>
 
     <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
         <project.root>${basedir}/..</project.root>
+        <mqcloud.domain>mq.tv.sohuno.com</mqcloud.domain>
+        <fat-mqcloud.domain>fat-mq.tv.sohuno.com</fat-mqcloud.domain>
+        <mqcloud.token>A6b3_Mq</mqcloud.token>
+        <fat-mqcloud.token>a2b2c_MQ</fat-mqcloud.token>
     </properties>
 
     <profiles>
@@ -57,10 +62,6 @@
                 <dependency>
                     <groupId>org.apache.rocketmq</groupId>
                     <artifactId>rocketmq-tools</artifactId>
-                </dependency>
-                <dependency>
-                    <groupId>org.apache.rocketmq</groupId>
-                    <artifactId>rocketmq-example</artifactId>
                 </dependency>
             </dependencies>
 

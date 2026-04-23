@@ -25,6 +25,8 @@ import org.apache.rocketmq.client.trace.TraceBean;
 import org.apache.rocketmq.client.trace.TraceContext;
 import org.apache.rocketmq.client.trace.TraceDispatcher;
 import org.apache.rocketmq.client.trace.TraceType;
+import org.apache.rocketmq.common.message.MessageBatch;
+import org.apache.rocketmq.common.message.MessageConst;
 import org.apache.rocketmq.remoting.protocol.NamespaceUtil;
 
 public class SendMessageTraceHookImpl implements SendMessageHook {
@@ -61,6 +63,16 @@ public class SendMessageTraceHookImpl implements SendMessageHook {
         int bodyLength = null == context.getMessage().getBody() ? 0 : context.getMessage().getBody().length;
         traceBean.setBodyLength(bodyLength);
         traceBean.setMsgType(context.getMsgType());
+        // if it is batch message,then record the unique key
+        if (context.getMessage() instanceof MessageBatch) {
+            String uniqKey = context.getMessage().getUserProperty(MessageConst.PROPERTY_UNIQ_CLIENT_MESSAGE_ID_KEYIDX);
+            if (uniqKey != null) {
+                if (traceBean.getKeys() != null) {
+                    uniqKey = traceBean.getKeys() + MessageConst.KEY_SEPARATOR + uniqKey;
+                }
+                traceBean.setKeys(uniqKey);
+            }
+        }
         traceContext.getTraceBeans().add(traceBean);
     }
 

@@ -196,7 +196,7 @@ public class ProxyStartupTest {
             messagingProcessorMocked.when(() -> DefaultMessagingProcessor.createForLocalMode(any(), any()))
                 .thenReturn(mock(DefaultMessagingProcessor.class));
 
-            ProxyStartup.createMessagingProcessor();
+            ProxyStartup.createMessagingProcessor(null);
             String[] passArgs = (String[]) args.getValue();
             assertEquals("-c", passArgs[0]);
             assertEquals(config.getBrokerConfigPath(), passArgs[1]);
@@ -289,7 +289,7 @@ public class ProxyStartupTest {
             messagingProcessorMocked.when(DefaultMessagingProcessor::createForClusterMode)
                 .thenReturn(processor);
 
-            assertSame(processor, ProxyStartup.createMessagingProcessor());
+            assertSame(processor, ProxyStartup.createMessagingProcessor(null));
         }
     }
 }

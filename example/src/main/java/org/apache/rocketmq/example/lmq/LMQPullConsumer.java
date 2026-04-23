@@ -32,7 +32,7 @@ import org.apache.rocketmq.remoting.exception.RemotingException;
 public class LMQPullConsumer {
     public static final String BROKER_NAME = "broker-a";
 
-    public static final String CONSUMER_GROUP = "CID_LMQ_PULL_1";
+    public static final String CONSUMER_GROUP = MixAll.LMQ_PREFIX + "lmqPullConsumer";
 
     public static final String TOPIC = "TopicLMQParent";
 

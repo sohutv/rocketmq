@@ -47,6 +47,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * In most scenarios, this is the mostly recommended class to consume messages.
@@ -287,6 +288,8 @@ public class DefaultMQPushConsumer extends ClientConfig implements MQPushConsume
     private boolean clientRebalance = true;
 
     private RPCHook rpcHook = null;
+
+    private ThreadPoolExecutor consumeExecutor;
 
     /**
      * Default constructor.
@@ -1001,5 +1004,13 @@ public class DefaultMQPushConsumer extends ClientConfig implements MQPushConsume
 
     public void setMessageQueueListener(MessageQueueListener messageQueueListener) {
         this.messageQueueListener = messageQueueListener;
+    }
+
+    public ThreadPoolExecutor getConsumeExecutor() {
+        return consumeExecutor;
+    }
+
+    public void setConsumeExecutor(ThreadPoolExecutor consumeExecutor) {
+        this.consumeExecutor = consumeExecutor;
     }
 }
