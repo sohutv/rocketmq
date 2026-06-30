@@ -82,7 +82,14 @@ public class RebalancePushImpl extends RebalanceImpl {
         }
 
         // notify broker
-        this.getmQClientFactory().sendHeartbeatToAllBrokerWithLockV2(true);
+        if (!this.getmQClientFactory().sendHeartbeatToAllBrokerWithLockV2(true)
+                && !topic.startsWith(MixAll.RETRY_GROUP_TOPIC_PREFIX)) {
+            // if send heartbeat failed, delay 1s to send heartbeat again
+            this.getmQClientFactory().getScheduledExecutorService().schedule(() -> {
+                boolean heartbeatResult = getmQClientFactory().sendHeartbeatToAllBrokerWithLockV2(true);
+                log.info("retry send heartbeat to all broker result: {}", heartbeatResult);
+            }, 1000, TimeUnit.MILLISECONDS);
+        }
 
         MessageQueueListener messageQueueListener = defaultMQPushConsumerImpl.getMessageQueueListener();
         if (null != messageQueueListener) {
