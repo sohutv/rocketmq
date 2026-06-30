@@ -83,7 +83,7 @@ public class ScheduleMessageService extends ConfigManager {
     private DataVersion dataVersion = new DataVersion();
     private boolean enableAsyncDeliver = false;
     private ScheduledExecutorService handleExecutorService;
-    private final ScheduledExecutorService scheduledPersistService;
+    private ScheduledExecutorService scheduledPersistService;
     private final Map<Integer /* level */, LinkedBlockingQueue<PutResultProcess>> deliverPendingTable =
         new ConcurrentHashMap<>(32);
     private final BrokerController brokerController;
@@ -92,8 +92,6 @@ public class ScheduleMessageService extends ConfigManager {
     public ScheduleMessageService(final BrokerController brokerController) {
         this.brokerController = brokerController;
         this.enableAsyncDeliver = brokerController.getMessageStoreConfig().isEnableScheduleAsyncDeliver();
-        scheduledPersistService = ThreadUtils.newScheduledThreadPool(1,
-            new ThreadFactoryImpl("ScheduleMessageServicePersistThread", true, brokerController.getBrokerConfig()));
     }
 
     public static int queueId2DelayLevel(final int queueId) {
@@ -155,6 +153,8 @@ public class ScheduleMessageService extends ConfigManager {
                 }
             }
 
+            scheduledPersistService = ThreadUtils.newScheduledThreadPool(1,
+                    new ThreadFactoryImpl("ScheduleMessageServicePersistThread", true, brokerController.getBrokerConfig()));
             scheduledPersistService.scheduleAtFixedRate(() -> {
                 try {
                     ScheduleMessageService.this.persist();
@@ -167,7 +167,6 @@ public class ScheduleMessageService extends ConfigManager {
 
     public void shutdown() {
         stop();
-        ThreadUtils.shutdown(scheduledPersistService);
     }
 
     public boolean stop() {
@@ -192,6 +191,8 @@ public class ScheduleMessageService extends ConfigManager {
                 log.warn("deliverPendingTable level: {}, size: {}", i, this.deliverPendingTable.get(i).size());
             }
 
+            this.scheduledPersistService.shutdown();
+
             this.persist();
         }
         return true;
@@ -199,6 +200,10 @@ public class ScheduleMessageService extends ConfigManager {
 
     public boolean isStarted() {
         return started.get();
+    }
+
+    public boolean isSchedulable() {
+        return !brokerController.getMessageStoreConfig().isTimerStopDequeue();
     }
 
     public int getMaxDelayLevel() {
@@ -426,7 +431,7 @@ public class ScheduleMessageService extends ConfigManager {
 
             long nextOffset = this.offset;
             try {
-                while (bufferCQ.hasNext() && isStarted()) {
+                while (bufferCQ.hasNext() && isStarted() && isSchedulable()) {
                     CqUnit cqUnit = bufferCQ.next();
                     long offsetPy = cqUnit.getPos();
                     int sizePy = cqUnit.getSize();
