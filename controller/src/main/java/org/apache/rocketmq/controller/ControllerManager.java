@@ -176,7 +176,7 @@ public class ControllerManager {
         final CompletableFuture<RemotingCommand> electMasterFuture = controller.electMaster(ElectMasterRequestHeader.ofControllerTrigger(brokerName));
         return electMasterFuture.handleAsync((electMasterResponse, err) -> {
             if (err != null || electMasterResponse == null || electMasterResponse.getCode() != ResponseCode.SUCCESS) {
-                log.error("Failed to trigger elect-master in broker-set: {}", brokerName, err);
+                log.error("Failed to trigger elect-master in broker-set: {} , result: {}", brokerName, electMasterResponse, err);
                 return false;
             }
             if (electMasterResponse.getCode() == ResponseCode.SUCCESS) {
