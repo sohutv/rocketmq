@@ -108,6 +108,7 @@ public abstract class AbstractLmqLifecycleManager extends ServiceThread {
             brokerController.getConsumerOffsetManager().removeOffsetByTopic(lmqName);
             messageStore.deleteTopics(Sets.newHashSet(lmqName));
             brokerController.getConsumerOffsetManager().clearPullOffset(MixAll.TOOLS_CONSUMER_GROUP, lmqName);
+            brokerController.getConsumerManager().getTopicGroupTable().remove(lmqName);
             LOGGER.info("delete lmq finish. {}", lmqName);
         } catch (Exception e) {
             LOGGER.error("delete lmq error. {}", lmqName, e);
@@ -116,7 +117,8 @@ public abstract class AbstractLmqLifecycleManager extends ServiceThread {
 
     public boolean hasConsumer(String lmqName) {
         Set<String> consumerGroups = brokerController.getConsumerManager().queryTopicConsumeByWho(lmqName);
-        return consumerGroups.size() > 0;
+        return consumerGroups.stream()
+                .anyMatch(group -> brokerController.getConsumerManager().getConsumerGroupInfo(group) != null);
     }
 
     public class LmqTopicList {
