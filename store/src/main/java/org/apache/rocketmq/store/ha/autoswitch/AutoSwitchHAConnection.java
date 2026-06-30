@@ -310,7 +310,13 @@ public class AutoSwitchHAConnection implements HAConnection {
                     int diff = byteBufferRead.position() - ReadSocketService.this.processPosition;
                     if (diff >= AutoSwitchHAClient.MIN_HEADER_SIZE) {
                         int readPosition = ReadSocketService.this.processPosition;
-                        HAConnectionState slaveState = HAConnectionState.values()[byteBufferRead.getInt(readPosition)];
+                        int stateOrdinal = byteBufferRead.getInt(readPosition);
+                        if (stateOrdinal < 0 || stateOrdinal >= HAConnectionState.values().length) {
+                            LOGGER.error("Illegal state ordinal {} from slave {}, possible data corruption or protocol mismatch",
+                                stateOrdinal, clientAddress);
+                            return false;
+                        }
+                        HAConnectionState slaveState = HAConnectionState.values()[stateOrdinal];
 
                         switch (slaveState) {
                             case HANDSHAKE:
@@ -617,7 +623,9 @@ public class AutoSwitchHAConnection implements HAConnection {
                         waitForRunning(100);
                         return;
                     }
-                    size = (int) (currentEpochEndOffset - this.nextTransferFromWhere);
+                    if (currentEpochEndOffset - this.nextTransferFromWhere > 0) {
+                        size = (int) (currentEpochEndOffset - this.nextTransferFromWhere);
+                    }
                     changeTransferEpochToNext(epochEntry);
                 }
 
