@@ -176,6 +176,9 @@ public class ControllerRequestProcessor implements NettyRequestProcessor {
 
     private RemotingCommand handleControllerElectMaster(ChannelHandlerContext ctx,
         RemotingCommand request) throws Exception {
+        if (controllerManager.getControllerConfig().getElectMasterMaxRetryCount() <= 0) {
+            return RemotingCommand.createResponseCommand(ResponseCode.NO_PERMISSION, "Elect master operation is disabled.");
+        }
         final ElectMasterRequestHeader electMasterRequest = (ElectMasterRequestHeader) request.decodeCommandCustomHeader(ElectMasterRequestHeader.class);
         final CompletableFuture<RemotingCommand> future = this.controllerManager.getController().electMaster(electMasterRequest);
         if (future != null) {
