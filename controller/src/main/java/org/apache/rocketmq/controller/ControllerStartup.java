@@ -31,6 +31,7 @@ import org.apache.rocketmq.common.ControllerConfig;
 import org.apache.rocketmq.common.JraftConfig;
 import org.apache.rocketmq.common.MixAll;
 import org.apache.rocketmq.common.constant.LoggerName;
+import org.apache.rocketmq.logging.ch.qos.logback.classic.LoggerContext;
 import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
 import org.apache.rocketmq.remoting.netty.NettyClientConfig;
@@ -121,6 +122,27 @@ public class ControllerStartup {
         final ControllerManager controllerManager = new ControllerManager(controllerConfig, nettyServerConfig, nettyClientConfig);
         // remember all configs to prevent discard
         controllerManager.getConfiguration().registerConfig(properties);
+
+        // 设置日志变量
+        LoggerContext loggerContext = (LoggerContext) LoggerFactory.getILoggerFactory();
+        loggerContext.putProperty("mqRole", "controller");
+        if (controllerConfig.getControllerType().equals(ControllerConfig.JRAFT_CONTROLLER)) {
+            loggerContext.putProperty("mqCluster", jraftConfig.getjRaftGroupId());
+            String[] addrArray = jraftConfig.getjRaftServerId().split(":");
+            loggerContext.putProperty("mqIp", addrArray[0]);
+            loggerContext.putProperty("mqPort", addrArray[1]);
+        } else {
+            loggerContext.putProperty("mqCluster", controllerConfig.getControllerDLegerGroup());
+            for (String peerInfo : controllerConfig.getControllerDLegerPeers().split(";")) {
+                String peerSelfId = peerInfo.split("-")[0];
+                String peerAddress = peerInfo.substring(peerSelfId.length() + 1);
+                if (controllerConfig.getControllerDLegerSelfId().equals(peerSelfId)) {
+                    String[] addrArray = peerAddress.split(":");
+                    loggerContext.putProperty("mqIp", addrArray[0]);
+                    loggerContext.putProperty("mqPort", addrArray[1]);
+                }
+            }
+        }
 
         return controllerManager;
     }
