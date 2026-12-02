@@ -16,11 +16,6 @@
  */
 package org.apache.rocketmq.client.consumer;
 
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import org.apache.rocketmq.client.ClientConfig;
 import org.apache.rocketmq.client.QueryResult;
 import org.apache.rocketmq.client.consumer.rebalance.AllocateMessageQueueAveragely;
@@ -36,8 +31,15 @@ import org.apache.rocketmq.remoting.RPCHook;
 import org.apache.rocketmq.remoting.exception.RemotingException;
 import org.apache.rocketmq.remoting.protocol.NamespaceUtil;
 import org.apache.rocketmq.remoting.protocol.filter.FilterAPI;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchResponseHeader;
 import org.apache.rocketmq.remoting.protocol.heartbeat.MessageModel;
 import org.apache.rocketmq.remoting.protocol.heartbeat.SubscriptionData;
+
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * @deprecated Default pulling consumer. This class will be removed in 2022, and a better implementation
@@ -498,6 +500,30 @@ public class DefaultMQPullConsumer extends ClientConfig implements MQPullConsume
 
     public void persist(MessageQueue mq) {
         this.getOffsetStore().persist(queueWithNamespace(mq));
+    }
+
+    public TopicWatchResponseHeader watch(String topic, String brokerName, Map<Integer, Long> queueOffsetSnapshot,
+                                          long consumerTimeoutMillis)
+            throws MQBrokerException, RemotingException, InterruptedException, MQClientException {
+        return watch(topic, brokerName, queueOffsetSnapshot, consumerTimeoutMillis,
+                consumerTimeoutMillis - 1000);
+    }
+
+    /**
+     * watch 指定 broker 上某个 topic 是否有新消息。无新消息时请求在 broker 端挂起，
+     * 直到有新消息到达或达到 {@code timeoutMillis} 超时才返回。适合由虚拟线程阻塞调用。
+     *
+     * @param topic 要 watch 的 topic
+     * @param brokerName 目标 broker 名（watch 只在 master 有意义）
+     * @param queueOffsetSnapshot 客户端各 queueId 已知的 offset 快照，broker 以此判断是否有新消息
+     * @return 有新消息时返回带 topic/queueId/offset 的响应头（master 上线唤醒时 queueId=-1、offset=-1，
+     *     需自行重查各队列 offset）；挂起超时无新消息时返回 {@code null}
+     */
+    public TopicWatchResponseHeader watch(String topic, String brokerName, Map<Integer, Long> queueOffsetSnapshot,
+                                          long consumerTimeoutMillis, long brokerSuspendMaxTimeMillis)
+            throws MQClientException, RemotingException, MQBrokerException, InterruptedException {
+        return this.defaultMQPullConsumerImpl.watch(withNamespace(topic), brokerName, queueOffsetSnapshot,
+                consumerTimeoutMillis, brokerSuspendMaxTimeMillis);
     }
 
     public boolean isEnableRebalance() {

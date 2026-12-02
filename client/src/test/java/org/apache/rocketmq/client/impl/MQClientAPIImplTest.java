@@ -125,6 +125,7 @@ import org.apache.rocketmq.remoting.protocol.header.RecallMessageResponseHeader;
 import org.apache.rocketmq.remoting.protocol.header.SearchOffsetResponseHeader;
 import org.apache.rocketmq.remoting.protocol.header.SendMessageRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.SendMessageResponseHeader;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.UpdateConsumerOffsetRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.UpdateConsumerOffsetResponseHeader;
 import org.apache.rocketmq.remoting.protocol.header.UpdateGroupForbiddenRequestHeader;
@@ -227,6 +228,18 @@ public class MQClientAPIImplTest {
         Field field = MQClientAPIImpl.class.getDeclaredField("remotingClient");
         field.setAccessible(true);
         field.set(mqClientAPI, remotingClient);
+    }
+
+    @Test
+    public void testWatchDuplicatePreservesBrokerResponseCode() throws Exception {
+        when(remotingClient.invokeSync(anyString(), any(RemotingCommand.class), anyLong())).thenReturn(response);
+        when(response.getCode()).thenReturn(ResponseCode.POLLING_FULL);
+        when(response.getRemark()).thenReturn("watch already active");
+
+        MQBrokerException error = assertThrows(MQBrokerException.class,
+            () -> mqClientAPI.watchTopic(brokerAddr, new TopicWatchRequestHeader(), null, defaultTimeout));
+
+        assertThat(error.getResponseCode()).isEqualTo(ResponseCode.POLLING_FULL);
     }
 
     @Test

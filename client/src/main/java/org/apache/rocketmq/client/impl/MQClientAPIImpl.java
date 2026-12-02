@@ -169,6 +169,8 @@ import org.apache.rocketmq.remoting.protocol.header.GetMaxOffsetRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetMaxOffsetResponseHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetMinOffsetRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetMinOffsetResponseHeader;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchRequestHeader;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchResponseHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetProducerConnectionListRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetSubscriptionGroupConfigRequestHeader;
 import org.apache.rocketmq.remoting.protocol.header.GetTopicConfigRequestHeader;
@@ -1320,6 +1322,40 @@ public class MQClientAPIImpl implements NameServerUpdateCallback, StartAndShutdo
                     (GetMaxOffsetResponseHeader) response.decodeCommandCustomHeader(GetMaxOffsetResponseHeader.class);
 
                 return responseHeader.getOffset();
+            }
+            default:
+                break;
+        }
+
+        throw new MQBrokerException(response.getCode(), response.getRemark(), addr);
+    }
+
+    /**
+     * watch 一个 topic：broker 端在指定 topic 的任一队列出现新消息（相对于 {@code queueOffsetSnapshot} 中客户端
+     * 已知的 offset）时立即返回，否则挂起直到 {@code header} 里指定的超时。
+     *
+     * @param queueOffsetSnapshot 客户端各 queueId 已知的 offset 快照，broker 以此判断是否有新消息
+     * @return {@code SUCCESS} 时返回带 topic/queueId/offset 的响应头（master 上线唤醒时 queueId=-1、offset=-1，
+     *     需客户端自行重查）；挂起超时（{@code PULL_NOT_FOUND}）时返回 {@code null}
+     * @throws MQBrokerException if the broker rejects the watch; {@code POLLING_FULL} means an existing
+     *     watch for the topic was retained and this request was not registered
+     */
+    public TopicWatchResponseHeader watchTopic(final String addr, final TopicWatchRequestHeader requestHeader,
+        final Map<Integer, Long> queueOffsetSnapshot, final long timeoutMillis)
+        throws RemotingException, MQBrokerException, InterruptedException {
+        RemotingCommand request = RemotingCommand.createRequestCommand(RequestCode.TOPIC_WATCH, requestHeader);
+        if (queueOffsetSnapshot != null && !queueOffsetSnapshot.isEmpty()) {
+            request.setBody(JSON.toJSONBytes(queueOffsetSnapshot));
+        }
+
+        RemotingCommand response = this.remotingClient.invokeSync(addr, request, timeoutMillis);
+        assert response != null;
+        switch (response.getCode()) {
+            case ResponseCode.SUCCESS: {
+                return (TopicWatchResponseHeader) response.decodeCommandCustomHeader(TopicWatchResponseHeader.class);
+            }
+            case ResponseCode.PULL_NOT_FOUND: {
+                return null;
             }
             default:
                 break;

@@ -26,11 +26,15 @@ public class NotifyMessageArrivingListener implements MessageArrivingListener {
     private final PullRequestHoldService pullRequestHoldService;
     private final PopMessageProcessor popMessageProcessor;
     private final NotificationProcessor notificationProcessor;
+    private final TopicWatchManager topicWatchManager;
 
-    public NotifyMessageArrivingListener(final PullRequestHoldService pullRequestHoldService, final PopMessageProcessor popMessageProcessor, final NotificationProcessor notificationProcessor) {
+    public NotifyMessageArrivingListener(final PullRequestHoldService pullRequestHoldService,
+        final PopMessageProcessor popMessageProcessor, final NotificationProcessor notificationProcessor,
+        final TopicWatchManager topicWatchManager) {
         this.pullRequestHoldService = pullRequestHoldService;
         this.popMessageProcessor = popMessageProcessor;
         this.notificationProcessor = notificationProcessor;
+        this.topicWatchManager = topicWatchManager;
     }
 
     @Override
@@ -43,5 +47,6 @@ public class NotifyMessageArrivingListener implements MessageArrivingListener {
             topic, queueId, logicOffset, tagsCode, msgStoreTime, filterBitMap, properties);
         this.notificationProcessor.notifyMessageArriving(
             topic, queueId, logicOffset, tagsCode, msgStoreTime, filterBitMap, properties);
+        topicWatchManager.notifyMessageArriving(topic, queueId, logicOffset);
     }
 }

@@ -333,4 +333,6 @@ public class RequestCode {
     public static final int QUERY_CONSUMER_BY_TOPIC = 9006;
 
     public static final int QUERY_LMQ_BY_PARENT_TOPIC = 9007;
+
+    public static final int TOPIC_WATCH = 9008;
 }

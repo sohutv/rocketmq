@@ -19,18 +19,25 @@ package org.apache.rocketmq.client.consumer;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import org.apache.rocketmq.client.ClientConfig;
+import org.apache.rocketmq.client.exception.MQClientException;
 import org.apache.rocketmq.client.impl.CommunicationMode;
 import org.apache.rocketmq.client.impl.FindBrokerResult;
 import org.apache.rocketmq.client.impl.MQClientAPIImpl;
 import org.apache.rocketmq.client.impl.MQClientManager;
+import org.apache.rocketmq.client.impl.consumer.DefaultMQPullConsumerImpl;
 import org.apache.rocketmq.client.impl.consumer.PullAPIWrapper;
 import org.apache.rocketmq.client.impl.consumer.PullResultExt;
 import org.apache.rocketmq.client.impl.factory.MQClientInstance;
 import org.apache.rocketmq.common.message.MessageExt;
 import org.apache.rocketmq.common.message.MessageQueue;
 import org.apache.rocketmq.remoting.protocol.header.PullMessageRequestHeader;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchRequestHeader;
+import org.apache.rocketmq.remoting.protocol.header.TopicWatchResponseHeader;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -43,9 +50,11 @@ import org.mockito.junit.MockitoJUnitRunner;
 import org.mockito.stubbing.Answer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
@@ -64,7 +73,7 @@ public class DefaultMQPullConsumerTest {
 
     @Before
     public void init() throws Exception {
-        pullConsumer = new DefaultMQPullConsumer(consumerGroup);
+        pullConsumer = new DefaultMQPullConsumer(consumerGroup + UUID.randomUUID());
         pullConsumer.setNamesrvAddr("127.0.0.1:9876");
         pullConsumer.start();
         PullAPIWrapper pullAPIWrapper = pullConsumer.getDefaultMQPullConsumerImpl().getPullAPIWrapper();
@@ -77,6 +86,10 @@ public class DefaultMQPullConsumerTest {
         field.set(mQClientFactory, mQClientAPIImpl);
 
         when(mQClientFactory.findBrokerAddressInSubscribe(anyString(), anyLong(), anyBoolean())).thenReturn(new FindBrokerResult("127.0.0.1:10911", false));
+
+        field = DefaultMQPullConsumerImpl.class.getDeclaredField("mQClientFactory");
+        field.setAccessible(true);
+        field.set(pullConsumer.getDefaultMQPullConsumerImpl(), mQClientFactory);
     }
 
     @After
@@ -160,5 +173,76 @@ public class DefaultMQPullConsumerTest {
     private PullResultExt createPullResult(PullMessageRequestHeader requestHeader, PullStatus pullStatus,
         List<MessageExt> messageExtList) throws Exception {
         return new PullResultExt(pullStatus, requestHeader.getQueueOffset() + messageExtList.size(), 123, 2048, messageExtList, 0, new byte[] {});
+    }
+
+    // ---- watch() tests ----
+
+    @Test
+    public void testWatch_ReturnsResponseHeader_WhenNewMessageExists() throws Exception {
+        TopicWatchResponseHeader expected = new TopicWatchResponseHeader();
+        expected.setTopic(topic);
+        expected.setQueueId(0);
+        expected.setOffset(100L);
+
+        when(mQClientAPIImpl.watchTopic(anyString(), any(TopicWatchRequestHeader.class), anyMap(), anyLong()))
+            .thenReturn(expected);
+
+        Map<Integer, Long> snapshot = new HashMap<>();
+        snapshot.put(0, 50L);
+        TopicWatchResponseHeader result = pullConsumer.watch(topic, brokerName, snapshot, 3000);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getTopic()).isEqualTo(topic);
+        assertThat(result.getQueueId()).isEqualTo(0);
+        assertThat(result.getOffset()).isEqualTo(100L);
+    }
+
+    @Test
+    public void testWatch_ReturnsNull_WhenTimeout() throws Exception {
+        when(mQClientAPIImpl.watchTopic(anyString(), any(TopicWatchRequestHeader.class), anyMap(), anyLong()))
+            .thenReturn(null);
+
+        Map<Integer, Long> snapshot = Collections.singletonMap(0, 50L);
+        TopicWatchResponseHeader result = pullConsumer.watch(topic, brokerName, snapshot, 3000);
+
+        assertThat(result).isNull();
+    }
+
+    @Test
+    public void testWatch_MasterOnlineWakeup_SentinelValues() throws Exception {
+        TopicWatchResponseHeader sentinel = new TopicWatchResponseHeader();
+        sentinel.setTopic(topic);
+        sentinel.setQueueId(-1);
+        sentinel.setOffset(-1L);
+
+        when(mQClientAPIImpl.watchTopic(anyString(), any(TopicWatchRequestHeader.class), anyMap(), anyLong()))
+            .thenReturn(sentinel);
+
+        TopicWatchResponseHeader result = pullConsumer.watch(topic, brokerName, Collections.emptyMap(), 3000);
+
+        assertThat(result).isNotNull();
+        assertThat(result.getQueueId()).isEqualTo(-1);
+        assertThat(result.getOffset()).isEqualTo(-1L);
+    }
+
+    @Test
+    public void testWatch_ThrowsMQClientException_WhenTopicIsNull() {
+        assertThatThrownBy(() -> pullConsumer.watch(null, brokerName, Collections.emptyMap(), 3000))
+            .isInstanceOf(MQClientException.class);
+    }
+
+    @Test
+    public void testWatch_ThrowsMQClientException_WhenBrokerNameIsNull() {
+        assertThatThrownBy(() -> pullConsumer.watch(topic, null, Collections.emptyMap(), 3000))
+            .isInstanceOf(MQClientException.class);
+    }
+
+    @Test
+    public void testWatch_ThrowsMQClientException_WhenBrokerNotFound() {
+        when(mQClientFactory.findBrokerAddressInSubscribe(anyString(), anyLong(), anyBoolean())).thenReturn(null);
+
+        assertThatThrownBy(() -> pullConsumer.watch(topic, "UnknownBroker", Collections.emptyMap(), 3000))
+            .isInstanceOf(MQClientException.class)
+            .hasMessageContaining("not exist");
     }
 }

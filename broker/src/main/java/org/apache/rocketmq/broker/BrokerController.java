@@ -86,6 +86,7 @@ import org.apache.rocketmq.broker.lmq.RocksDBLmqLifecycleManager;
 import org.apache.rocketmq.broker.longpolling.LmqPullRequestHoldService;
 import org.apache.rocketmq.broker.longpolling.NotifyMessageArrivingListener;
 import org.apache.rocketmq.broker.longpolling.PullRequestHoldService;
+import org.apache.rocketmq.broker.longpolling.TopicWatchManager;
 import org.apache.rocketmq.broker.metrics.BrokerMetricsManager;
 import org.apache.rocketmq.broker.mqtrace.ConsumeMessageHook;
 import org.apache.rocketmq.broker.mqtrace.SendMessageHook;
@@ -116,6 +117,7 @@ import org.apache.rocketmq.broker.processor.QueryMessageProcessor;
 import org.apache.rocketmq.broker.processor.RecallMessageProcessor;
 import org.apache.rocketmq.broker.processor.ReplyMessageProcessor;
 import org.apache.rocketmq.broker.processor.SendMessageProcessor;
+import org.apache.rocketmq.broker.processor.TopicWatchProcessor;
 import org.apache.rocketmq.broker.schedule.ScheduleMessageService;
 import org.apache.rocketmq.broker.slave.SlaveSynchronize;
 import org.apache.rocketmq.broker.subscription.LmqSubscriptionGroupManager;
@@ -220,6 +222,7 @@ public class BrokerController {
     protected final RecallMessageProcessor recallMessageProcessor;
     protected final ReplyMessageProcessor replyMessageProcessor;
     protected final PullRequestHoldService pullRequestHoldService;
+    protected final TopicWatchManager topicWatchManager;
     protected final MessageArrivingListener messageArrivingListener;
     protected final Broker2Client broker2Client;
     protected final ConsumerIdsChangeListener consumerIdsChangeListener;
@@ -235,6 +238,7 @@ public class BrokerController {
     protected final BlockingQueue<Runnable> putThreadPoolQueue;
     protected final BlockingQueue<Runnable> ackThreadPoolQueue;
     protected final BlockingQueue<Runnable> pullThreadPoolQueue;
+    protected final BlockingQueue<Runnable> topicWatchThreadPoolQueue;
     protected final BlockingQueue<Runnable> litePullThreadPoolQueue;
     protected final BlockingQueue<Runnable> replyThreadPoolQueue;
     protected final BlockingQueue<Runnable> queryThreadPoolQueue;
@@ -261,6 +265,7 @@ public class BrokerController {
     protected TopicQueueMappingManager topicQueueMappingManager;
     protected ExecutorService sendMessageExecutor;
     protected ExecutorService pullMessageExecutor;
+    protected ExecutorService topicWatchExecutor;
     protected ExecutorService litePullMessageExecutor;
     protected ExecutorService putMessageFutureExecutor;
     protected ExecutorService ackMessageExecutor;
@@ -389,6 +394,7 @@ public class BrokerController {
         this.pullMessageProcessor = new PullMessageProcessor(this);
         this.peekMessageProcessor = new PeekMessageProcessor(this);
         this.pullRequestHoldService = messageStoreConfig.isEnableLmq() ? new LmqPullRequestHoldService(this) : new PullRequestHoldService(this);
+        this.topicWatchManager = new TopicWatchManager(this);
         this.popMessageProcessor = new PopMessageProcessor(this);
         this.notificationProcessor = new NotificationProcessor(this);
         this.pollingInfoProcessor = new PollingInfoProcessor(this);
@@ -397,7 +403,8 @@ public class BrokerController {
         this.sendMessageProcessor = new SendMessageProcessor(this);
         this.recallMessageProcessor = new RecallMessageProcessor(this);
         this.replyMessageProcessor = new ReplyMessageProcessor(this);
-        this.messageArrivingListener = new NotifyMessageArrivingListener(this.pullRequestHoldService, this.popMessageProcessor, this.notificationProcessor);
+        this.messageArrivingListener = new NotifyMessageArrivingListener(this.pullRequestHoldService,
+            this.popMessageProcessor, this.notificationProcessor, this.topicWatchManager);
         this.consumerIdsChangeListener = new DefaultConsumerIdsChangeListener(this);
         this.consumerManager = new ConsumerManager(this.consumerIdsChangeListener, this.brokerStatsManager, this.brokerConfig);
         this.producerManager = new ProducerManager(this.brokerStatsManager);
@@ -423,6 +430,7 @@ public class BrokerController {
         this.sendThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getSendThreadPoolQueueCapacity());
         this.putThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getPutThreadPoolQueueCapacity());
         this.pullThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getPullThreadPoolQueueCapacity());
+        this.topicWatchThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getTopicWatchThreadPoolQueueCapacity());
         this.litePullThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getLitePullThreadPoolQueueCapacity());
 
         this.ackThreadPoolQueue = new LinkedBlockingQueue<>(this.brokerConfig.getAckThreadPoolQueueCapacity());
@@ -571,6 +579,14 @@ public class BrokerController {
             TimeUnit.MILLISECONDS,
             this.pullThreadPoolQueue,
             new ThreadFactoryImpl("PullMessageThread_", getBrokerIdentity()));
+
+        this.topicWatchExecutor = ThreadUtils.newThreadPoolExecutor(
+            this.brokerConfig.getTopicWatchThreadPoolNums(),
+            this.brokerConfig.getTopicWatchThreadPoolNums(),
+            1000 * 60,
+            TimeUnit.MILLISECONDS,
+            this.topicWatchThreadPoolQueue,
+            new ThreadFactoryImpl("TopicWatchThread_", getBrokerIdentity()));
 
         this.litePullMessageExecutor = ThreadUtils.newThreadPoolExecutor(
             this.brokerConfig.getLitePullMessageThreadPoolNums(),
@@ -1216,6 +1232,13 @@ public class BrokerController {
         remotingServer.registerProcessor(RequestCode.NOTIFICATION, this.notificationProcessor, this.pullMessageExecutor);
 
         /**
+         * topicWatchProcessor
+         */
+        TopicWatchProcessor topicWatchProcessor = new TopicWatchProcessor(this, this.topicWatchManager);
+        remotingServer.registerProcessor(RequestCode.TOPIC_WATCH, topicWatchProcessor, this.topicWatchExecutor);
+        fastRemotingServer.registerProcessor(RequestCode.TOPIC_WATCH, topicWatchProcessor, this.topicWatchExecutor);
+
+        /**
          * pollingInfoProcessor
          */
         remotingServer.registerProcessor(RequestCode.POLLING_INFO, this.pollingInfoProcessor, this.pullMessageExecutor);
@@ -1521,6 +1544,8 @@ public class BrokerController {
             this.pullRequestHoldService.shutdown();
         }
 
+        this.topicWatchManager.shutdown();
+
         if (this.popMessageProcessor.getPopLongPollingService() != null) {
             this.popMessageProcessor.getPopLongPollingService().shutdown();
         }
@@ -1605,6 +1630,10 @@ public class BrokerController {
 
         if (this.pullMessageExecutor != null) {
             this.pullMessageExecutor.shutdown();
+        }
+
+        if (this.topicWatchExecutor != null) {
+            this.topicWatchExecutor.shutdown();
         }
 
         if (this.replyMessageExecutor != null) {
@@ -1862,6 +1891,8 @@ public class BrokerController {
         if (this.pullRequestHoldService != null) {
             this.pullRequestHoldService.start();
         }
+
+        this.topicWatchManager.start();
 
         if (this.clientHousekeepingService != null) {
             this.clientHousekeepingService.start();
@@ -2313,6 +2344,7 @@ public class BrokerController {
         // notify PullRequest on hold to pull from master.
         if (this.minBrokerIdInGroup == MixAll.MASTER_ID) {
             this.pullRequestHoldService.notifyMasterOnline();
+            this.topicWatchManager.notifyMasterOnline();
         }
     }
 
@@ -2470,6 +2502,10 @@ public class BrokerController {
 
     public ExecutorService getPullMessageExecutor() {
         return pullMessageExecutor;
+    }
+
+    public ExecutorService getTopicWatchExecutor() {
+        return topicWatchExecutor;
     }
 
     public ExecutorService getPutMessageFutureExecutor() {

@@ -70,6 +70,7 @@ public class BrokerConfig extends BrokerIdentity {
     private int sendMessageThreadPoolNums = Math.min(PROCESSOR_NUMBER, 4);
     private int putMessageFutureThreadPoolNums = Math.min(PROCESSOR_NUMBER, 4);
     private int pullMessageThreadPoolNums = 16 + PROCESSOR_NUMBER * 2;
+    private int topicWatchThreadPoolNums = 8 + PROCESSOR_NUMBER * 2;
     private int litePullMessageThreadPoolNums = 16 + PROCESSOR_NUMBER * 2;
     private int ackMessageThreadPoolNums = 16;
     private int processReplyMessageThreadPoolNums = 16 + PROCESSOR_NUMBER * 2;
@@ -104,6 +105,7 @@ public class BrokerConfig extends BrokerIdentity {
     private int sendThreadPoolQueueCapacity = 10000;
     private int putThreadPoolQueueCapacity = 10000;
     private int pullThreadPoolQueueCapacity = 100000;
+    private int topicWatchThreadPoolQueueCapacity = 100000;
     private int litePullThreadPoolQueueCapacity = 100000;
     private int ackThreadPoolQueueCapacity = 100000;
     private int replyThreadPoolQueueCapacity = 10000;
@@ -900,6 +902,14 @@ public class BrokerConfig extends BrokerIdentity {
         this.pullMessageThreadPoolNums = pullMessageThreadPoolNums;
     }
 
+    public int getTopicWatchThreadPoolNums() {
+        return topicWatchThreadPoolNums;
+    }
+
+    public void setTopicWatchThreadPoolNums(int topicWatchThreadPoolNums) {
+        this.topicWatchThreadPoolNums = topicWatchThreadPoolNums;
+    }
+
     public int getAckMessageThreadPoolNums() {
         return ackMessageThreadPoolNums;
     }
@@ -1098,6 +1108,14 @@ public class BrokerConfig extends BrokerIdentity {
 
     public void setPullThreadPoolQueueCapacity(int pullThreadPoolQueueCapacity) {
         this.pullThreadPoolQueueCapacity = pullThreadPoolQueueCapacity;
+    }
+
+    public int getTopicWatchThreadPoolQueueCapacity() {
+        return topicWatchThreadPoolQueueCapacity;
+    }
+
+    public void setTopicWatchThreadPoolQueueCapacity(int topicWatchThreadPoolQueueCapacity) {
+        this.topicWatchThreadPoolQueueCapacity = topicWatchThreadPoolQueueCapacity;
     }
 
     public int getAckThreadPoolQueueCapacity() {
