@@ -16,19 +16,6 @@
  */
 package org.apache.rocketmq.client.impl.consumer;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Executors;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import org.apache.rocketmq.client.consumer.DefaultMQPushConsumer;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyContext;
 import org.apache.rocketmq.client.consumer.listener.ConsumeConcurrentlyStatus;
@@ -43,10 +30,13 @@ import org.apache.rocketmq.common.message.MessageAccessor;
 import org.apache.rocketmq.common.message.MessageExt;
 import org.apache.rocketmq.common.message.MessageQueue;
 import org.apache.rocketmq.common.utils.ThreadUtils;
-import org.apache.rocketmq.remoting.protocol.body.CMResult;
-import org.apache.rocketmq.remoting.protocol.body.ConsumeMessageDirectlyResult;
 import org.apache.rocketmq.logging.org.slf4j.Logger;
 import org.apache.rocketmq.logging.org.slf4j.LoggerFactory;
+import org.apache.rocketmq.remoting.protocol.body.CMResult;
+import org.apache.rocketmq.remoting.protocol.body.ConsumeMessageDirectlyResult;
+
+import java.util.*;
+import java.util.concurrent.*;
 
 public class ConsumeMessageConcurrentlyService implements ConsumeMessageService {
     private static final Logger log = LoggerFactory.getLogger(ConsumeMessageConcurrentlyService.class);
@@ -57,8 +47,8 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
     private final ThreadPoolExecutor consumeExecutor;
     private final String consumerGroup;
 
-    private final ScheduledExecutorService scheduledExecutorService;
-    private final ScheduledExecutorService cleanExpireMsgExecutors;
+    private ScheduledExecutorService scheduledExecutorService;
+    private ScheduledExecutorService cleanExpireMsgExecutors;
 
     public ConsumeMessageConcurrentlyService(DefaultMQPushConsumerImpl defaultMQPushConsumerImpl,
         MessageListenerConcurrently messageListener) {
@@ -70,7 +60,7 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
         this.consumeRequestQueue = new LinkedBlockingQueue<>();
 
         String consumerGroupTag = (consumerGroup.length() > 100 ? consumerGroup.substring(0, 100) : consumerGroup) + "_";
-        ThreadPoolExecutor consumeExecutor = defaultMQPushConsumerImpl.getDefaultMQPushConsumer().getConsumeExecutor();
+        ThreadPoolExecutor consumeExecutor = defaultMQPushConsumer.getConsumeExecutor();
         if (consumeExecutor == null) {
             this.consumeExecutor = new ThreadPoolExecutor(
                     this.defaultMQPushConsumer.getConsumeThreadMin(),
@@ -82,29 +72,43 @@ public class ConsumeMessageConcurrentlyService implements ConsumeMessageService 
         } else {
             this.consumeExecutor = consumeExecutor;
         }
-        this.scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("ConsumeMessageScheduledThread_" + consumerGroupTag));
-        this.cleanExpireMsgExecutors = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("CleanExpireMsgScheduledThread_" + consumerGroupTag));
+        this.scheduledExecutorService = defaultMQPushConsumer.getMsgReConsumeExecutorService();
+        if (this.scheduledExecutorService == null) {
+            this.scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("ConsumeMessageScheduledThread_" + consumerGroupTag));
+        }
+        if (!MixAll.isLmq(consumerGroup)) {
+            this.cleanExpireMsgExecutors = defaultMQPushConsumer.getCleanExpireMsgExecutorService();
+            if (this.cleanExpireMsgExecutors == null) {
+                this.cleanExpireMsgExecutors = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("CleanExpireMsgScheduledThread_" + consumerGroupTag));
+            }
+        }
     }
 
     public void start() {
-        this.cleanExpireMsgExecutors.scheduleAtFixedRate(new Runnable() {
+        if (this.cleanExpireMsgExecutors != null) {
+            this.cleanExpireMsgExecutors.scheduleAtFixedRate(new Runnable() {
 
-            @Override
-            public void run() {
-                try {
-                    cleanExpireMsg();
-                } catch (Throwable e) {
-                    log.error("scheduleAtFixedRate cleanExpireMsg exception", e);
+                @Override
+                public void run() {
+                    try {
+                        cleanExpireMsg();
+                    } catch (Throwable e) {
+                        log.error("scheduleAtFixedRate cleanExpireMsg exception", e);
+                    }
                 }
-            }
 
-        }, this.defaultMQPushConsumer.getConsumeTimeout(), this.defaultMQPushConsumer.getConsumeTimeout(), TimeUnit.MINUTES);
+            }, this.defaultMQPushConsumer.getConsumeTimeout(), this.defaultMQPushConsumer.getConsumeTimeout(), TimeUnit.MINUTES);
+        }
     }
 
     public void shutdown(long awaitTerminateMillis) {
         this.scheduledExecutorService.shutdown();
-        ThreadUtils.shutdownGracefully(this.consumeExecutor, awaitTerminateMillis, TimeUnit.MILLISECONDS);
-        this.cleanExpireMsgExecutors.shutdown();
+        if (defaultMQPushConsumer.getConsumeExecutor() == null) {
+            ThreadUtils.shutdownGracefully(this.consumeExecutor, awaitTerminateMillis, TimeUnit.MILLISECONDS);
+        }
+        if (this.cleanExpireMsgExecutors != null) {
+            this.cleanExpireMsgExecutors.shutdown();
+        }
     }
 
     @Override

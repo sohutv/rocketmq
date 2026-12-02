@@ -47,6 +47,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 
 /**
@@ -290,6 +291,10 @@ public class DefaultMQPushConsumer extends ClientConfig implements MQPushConsume
     private RPCHook rpcHook = null;
 
     private ThreadPoolExecutor consumeExecutor;
+
+    private ScheduledExecutorService msgReConsumeExecutorService;
+
+    private ScheduledExecutorService cleanExpireMsgExecutorService;
 
     /**
      * Default constructor.
@@ -1012,5 +1017,21 @@ public class DefaultMQPushConsumer extends ClientConfig implements MQPushConsume
 
     public void setConsumeExecutor(ThreadPoolExecutor consumeExecutor) {
         this.consumeExecutor = consumeExecutor;
+    }
+
+    public ScheduledExecutorService getMsgReConsumeExecutorService() {
+        return msgReConsumeExecutorService;
+    }
+
+    public void setMsgReConsumeExecutorService(ScheduledExecutorService msgReConsumeExecutorService) {
+        this.msgReConsumeExecutorService = msgReConsumeExecutorService;
+    }
+
+    public ScheduledExecutorService getCleanExpireMsgExecutorService() {
+        return cleanExpireMsgExecutorService;
+    }
+
+    public void setCleanExpireMsgExecutorService(ScheduledExecutorService cleanExpireMsgExecutorService) {
+        this.cleanExpireMsgExecutorService = cleanExpireMsgExecutorService;
     }
 }

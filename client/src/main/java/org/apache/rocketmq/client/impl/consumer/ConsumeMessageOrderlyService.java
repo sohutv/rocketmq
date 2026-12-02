@@ -58,10 +58,10 @@ public class ConsumeMessageOrderlyService implements ConsumeMessageService {
     private final DefaultMQPushConsumer defaultMQPushConsumer;
     private final MessageListenerOrderly messageListener;
     private final BlockingQueue<Runnable> consumeRequestQueue;
-    private final ThreadPoolExecutor consumeExecutor;
+    private ThreadPoolExecutor consumeExecutor;
     private final String consumerGroup;
     private final MessageQueueLock messageQueueLock = new MessageQueueLock();
-    private final ScheduledExecutorService scheduledExecutorService;
+    private ScheduledExecutorService scheduledExecutorService;
     private volatile boolean stopped = false;
 
     public ConsumeMessageOrderlyService(DefaultMQPushConsumerImpl defaultMQPushConsumerImpl,
@@ -74,8 +74,8 @@ public class ConsumeMessageOrderlyService implements ConsumeMessageService {
         this.consumeRequestQueue = new LinkedBlockingQueue<>();
 
         String consumerGroupTag = (consumerGroup.length() > 100 ? consumerGroup.substring(0, 100) : consumerGroup) + "_";
-        ThreadPoolExecutor consumeExecutor = defaultMQPushConsumerImpl.getDefaultMQPushConsumer().getConsumeExecutor();
-        if (consumeExecutor == null) {
+        this.consumeExecutor = defaultMQPushConsumer.getConsumeExecutor();
+        if (this.consumeExecutor == null) {
             this.consumeExecutor = new ThreadPoolExecutor(
                     this.defaultMQPushConsumer.getConsumeThreadMin(),
                     this.defaultMQPushConsumer.getConsumeThreadMax(),
@@ -83,10 +83,11 @@ public class ConsumeMessageOrderlyService implements ConsumeMessageService {
                     TimeUnit.MILLISECONDS,
                     this.consumeRequestQueue,
                     new ThreadFactoryImpl("ConsumeMessageThread_" + consumerGroupTag));
-        } else {
-            this.consumeExecutor = consumeExecutor;
         }
-        this.scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("ConsumeMessageScheduledThread_" + consumerGroupTag));
+        this.scheduledExecutorService = defaultMQPushConsumer.getMsgReConsumeExecutorService();
+        if (this.scheduledExecutorService == null) {
+            this.scheduledExecutorService = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryImpl("ConsumeMessageScheduledThread_" + consumerGroupTag));
+        }
     }
 
     @Override
@@ -109,7 +110,9 @@ public class ConsumeMessageOrderlyService implements ConsumeMessageService {
     public void shutdown(long awaitTerminateMillis) {
         this.stopped = true;
         this.scheduledExecutorService.shutdown();
-        ThreadUtils.shutdownGracefully(this.consumeExecutor, awaitTerminateMillis, TimeUnit.MILLISECONDS);
+        if (defaultMQPushConsumer.getConsumeExecutor() == null) {
+            ThreadUtils.shutdownGracefully(this.consumeExecutor, awaitTerminateMillis, TimeUnit.MILLISECONDS);
+        }
         if (MessageModel.CLUSTERING.equals(this.defaultMQPushConsumerImpl.messageModel())) {
             this.unlockAllMQ();
         }
